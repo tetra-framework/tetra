@@ -1409,8 +1409,19 @@ class Component(BasicComponent):
             # Re-raise if it's not a stale state issue
             raise
 
-        # get data from client and populate component attributes with it
+        # get data from client and populate component attributes with it.
+        # Only public properties may be set by the client: anything else (private
+        # attributes, model fields not exposed as public, ...) is server-side
+        # state and must never be overwritten by untrusted client data.
+        public_properties = set(cls._public_properties)
         for key, state_value in component_state["data"].items():
+            if key not in public_properties:
+                if key != "__serverStores":
+                    logger.warning(
+                        f"Ignoring client data '{key}' for component "
+                        f"'{cls.__name__}': not a public property."
+                    )
+                continue
             # try to get attribute type (from the class annotations created when the
             # component was declared); search the full MRO so inherited annotations
             # from parent component classes are found too.

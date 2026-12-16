@@ -55,6 +55,13 @@ If you need to serialize a type that is not in the safe list, you must register 
 
 As this encrypted server state was generated after the component had been passed its arguments, and after any view based authentication, it holds onto that authentication when resumed later. It is, in effect, an authentication token allowing the user to continue from that state at a later point in time. It is also possible to do further authentication within the `load()` method, or any other public method.
 
+### Client data
+
+On every public method call the client sends back the current values of the component's public properties alongside
+the encrypted state. Only keys that are declared public properties of the component are applied; any other key (private
+attributes, model fields not exposed as public, ...) is ignored and logged as a warning. File objects sent by the client
+never carry a server path: temporary uploads are only recovered from the encrypted server state.
+
 ## State optimizations
 
 A number of optimizations have been made to ensure that the Pickled state is efficient and doesn't become stale. These include:

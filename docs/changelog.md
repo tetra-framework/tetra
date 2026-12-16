@@ -12,6 +12,12 @@ title: Changelog
     implementing some additional functionality.
     After v1.0 we will move to using [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Security
+- Only apply client data to public properties: non-public attributes could be overwritten via the client `state`.
+- Ignore client-sent `temp_path` of file objects, which allowed moving/deleting arbitrary server files.
+- Thanks to Livio Victoriano for responsibly reporting these issues.
+
 ## [0.9.3] – 2026-03-20
 ### Fixed
 - Normalize empty strings to `None` for optional enum fields in `Component._data()`, resolving Django form validation errors.

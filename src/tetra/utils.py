@@ -404,11 +404,13 @@ class TetraJSONDecoder(json.JSONDecoder):
         elif _type == "set":
             return set(obj["value"])
         elif _type == "file":
+            # Never accept a temp_path from the client: it would let a client
+            # point the file to an arbitrary path on the server. The real temp
+            # file is recovered from the encrypted server state in from_state().
             file = NamedTemporaryUploadedFile(
                 name=obj["name"],
                 size=obj["size"],
                 content_type=obj["content_type"],
-                temp_path=obj.get("temp_path"),
                 charset=settings.DEFAULT_CHARSET,
                 create_file=False,
             )
