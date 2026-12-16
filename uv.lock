@@ -2194,8 +2194,8 @@ reactive = [
 
 [package.metadata]
 requires-dist = [
-    { name = "cryptography", specifier = ">=37.0.1" },
-    { name = "django", specifier = ">=5.2.3" },
+    { name = "cryptography", specifier = ">=50.0.0" },
+    { name = "django", specifier = ">=5.2.20" },
     { name = "pydantic" },
     { name = "python-dateutil", specifier = ">=2.8.2" },
     { name = "sourcetypes", specifier = ">=0.0.4" },
