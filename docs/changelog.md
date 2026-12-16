@@ -12,6 +12,10 @@ title: Changelog
     implementing some additional functionality.
     After v1.0 we will move to using [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] – 2026-12-16
+### Security
+- Upgrade all locked dependencies to fix Dependabot alerts; require `pymdown-extensions~=11.0` for the docs.
+
 ## [0.10.0] – 2026-12-16
 ### Security
 - Only apply client data to public properties: non-public attributes could be overwritten via the client `state`.
