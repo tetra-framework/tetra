@@ -12,6 +12,13 @@ title: Changelog
     implementing some additional functionality.
     After v1.0 we will move to using [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.2] – 2026-12-16
+### Security
+- Require patched minimum versions: `cryptography>=50.0.0`, `django>=5.2.20`.
+
+### Fixed
+- Package component templates/JS/CSS: built-in `Link` and `Router` raised `ComponentError` since 0.9.2 (PyPI).
+
 ## [0.10.1] – 2026-12-16
 ### Security
 - Upgrade all locked dependencies to fix Dependabot alerts; require `pymdown-extensions~=11.0` for the docs.
