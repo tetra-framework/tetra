@@ -8,6 +8,7 @@ from threading import local
 from django import template
 from django.http import HttpRequest
 from django.template import RequestContext, TemplateSyntaxError, Context
+from django.template.context_processors import i18n
 from django.template.loader_tags import BlockNode, BLOCK_CONTEXT_KEY
 from django.utils.safestring import mark_safe, SafeString
 
@@ -353,7 +354,7 @@ class ComponentNode(template.Node):
         if self.context_args == ALL_CONTEXT or "__all__" in extra_context:
             resolved_context = context
         else:
-            resolved_context = template.Context()
+            resolved_context = RequestContext(request, {}, [i18n])
 
             # Handle _extra_context - add only explicitly requested context vars
             ctx = {}
@@ -675,7 +676,9 @@ class RouterViewNode(template.Node):
             # This ensures library registration and other context is preserved
 
             if isinstance(context, RequestContext):
-                resolved_context = RequestContext(request, dict(context.flatten()))
+                resolved_context = RequestContext(
+                    request, dict(context.flatten()), [i18n]
+                )
             else:
                 resolved_context = Context(dict(context.flatten()))
 

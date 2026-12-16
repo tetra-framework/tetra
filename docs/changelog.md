@@ -18,6 +18,9 @@ title: Changelog
 - Ignore client-sent `temp_path` of file objects, which allowed moving/deleting arbitrary server files.
 - Thanks to Livio Victoriano for responsibly reporting these issues.
 
+### Fixed
+- Make i18n context variables (`LANGUAGE_CODE`, `LANGUAGES`, `LANGUAGE_BIDI`) available in component templates.
+
 ## [0.9.3] – 2026-03-20
 ### Fixed
 - Normalize empty strings to `None` for optional enum fields in `Component._data()`, resolving Django form validation errors.

@@ -40,6 +40,7 @@ from django.template import (
     TemplateDoesNotExist,
     Engine,
 )
+from django.template.context_processors import i18n
 from django.template.loader_tags import BLOCK_CONTEXT_KEY, BlockContext, BlockNode
 from django.utils.safestring import mark_safe, SafeString
 from django.utils.html import escapejs, escape
@@ -848,7 +849,7 @@ class BasicComponent:
         if isinstance(self._context, RequestContext):
             context = self._context
         else:
-            context = RequestContext(self.request, self._context)
+            context = RequestContext(self.request, self._context, [i18n])
         self._add_self_attrs_to_context(context)
         context.update(kwargs)
         return context
