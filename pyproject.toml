@@ -60,7 +60,7 @@ dev = [
 docs = [
     "mkdocs~=1.6",
     "mkdocs-material~=9.7",
-    "pymdown-extensions~=10.19",
+    "pymdown-extensions~=11.0",
     "pygments~=2.19",
     "mkdocstrings[python]",
     "mkdocs-mermaid2-plugin~=1.2",
