@@ -82,7 +82,7 @@ where = ["src"]
 exclude = ["docs", "tests"]
 
 [tool.setuptools.package-data]
-tetra = ["templates/*", "js/*", "static/*", "scripts/*.sh"]
+tetra = ["templates/*", "js/*", "static/*", "scripts/*.sh", "components/**/*.html", "components/**/*.js", "components/**/*.css"]
 
 [tool.pytest.ini_options]
 minversion = "6.0"
