@@ -12,14 +12,23 @@ title: Changelog
     implementing some additional functionality.
     After v1.0 we will move to using [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.0] – 2026-12-16
 ### Security
 - Only apply client data to public properties: non-public attributes could be overwritten via the client `state`.
 - Ignore client-sent `temp_path` of file objects, which allowed moving/deleting arbitrary server files.
 - Thanks to Livio Victoriano for responsibly reporting these issues.
 
+### Added
+- **Two-way bindings** between parent and child component attributes: `{% Child :attr=parent_attr / %}`.
+
+### Changed
+- Replace the component metaclass with `__init_subclass__` (#98).
+
 ### Fixed
 - Make i18n context variables (`LANGUAGE_CODE`, `LANGUAGES`, `LANGUAGE_BIDI`) available in component templates.
+- Resolve `Promise` objects before pickling them into the component state.
+- Correct and improve the `Router` component.
+- Safely access `__annotations__` of component classes.
 
 ## [0.9.3] – 2026-03-20
 ### Fixed
