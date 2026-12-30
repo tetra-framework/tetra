@@ -3,6 +3,7 @@
 import io
 import pickle
 import sys
+import types
 
 import pytest
 
@@ -94,12 +95,37 @@ def test_unsafe_globals_are_blocked(module, name):
         unpickle_state(f"c{module}\n{name}\n.".encode())
 
 
-def test_dotted_name_cannot_leave_class_definition():
-    # protocol 4 STACK_GLOBAL allows dotted names
-    data = pickle.dumps(("tetra.state", "StateUnpickler.find_class"), 4)
-    data = data[:-1].replace(b"\x86", b"\x93") + b"."
+def dump_global(module: str, name: str) -> bytes:
+    """Protocol 4 pickle of a global, its name may contain dots."""
+
+    def text(value):
+        return b"\x8c" + bytes([len(value)]) + value.encode()
+
+    return b"\x80\x04" + text(module) + text(name) + b"\x93."
+
+
+@pytest.mark.parametrize(
+    "module, name",
+    [
+        ("collections", "abc.sys.modules"),
+        ("builtins", "str.format"),
+        ("enum", "Enum.__class__"),
+        ("tetra.state", "StateUnpickler.find_class"),
+        ("django.db.models.fields", "Field.__init__.__globals__"),
+    ],
+)
+def test_dotted_names_are_not_followed(module, name):
     with pytest.raises(StateException, match="Unpickling blocked"):
-        unpickle_state(data)
+        unpickle_state(dump_global(module, name))
+
+
+def test_module_getattr_is_not_called(monkeypatch):
+    """A lazy module's `__getattr__` may import other modules."""
+    module = types.ModuleType("lazy_module")
+    module.__getattr__ = lambda name: record_call()
+    monkeypatch.setitem(sys.modules, "lazy_module", module)
+    with pytest.raises(StateException, match="lazy_module.anything"):
+        unpickle_state(dump_global("lazy_module", "anything"))
 
 
 def test_blocked_module_is_not_imported():

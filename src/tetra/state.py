@@ -8,7 +8,7 @@ import hashlib
 import sys
 from copy import copy
 from enum import Enum
-from functools import lru_cache, reduce
+from functools import lru_cache
 from importlib import import_module
 from typing import Any, TYPE_CHECKING
 from io import BytesIO
@@ -321,9 +321,9 @@ class StateUnpickler(pickle.Unpickler):
     anything outside the safe list. It can still contain any forged state.
     """
 
-    # Explicitly allowed globals per module. Only add functions here that are harmless
-    # when called with arbitrary arguments, e.g. never `getattr`, `type` or anything
-    # that imports.
+    # Explicitly allowed globals per module. A token can call each of them with any
+    # arguments, so its code (for classes: the constructor and `__setstate__`) must be
+    # harmless then. Never add `getattr`, `type` or anything that loads by name.
     SAFE_GLOBALS = {
         "builtins": {
             "list",
@@ -401,9 +401,12 @@ class StateUnpickler(pickle.Unpickler):
             return getattr(import_module(module), name)
 
         try:
-            # nested classes have dotted names, e.g. "MyModel.Status"
-            cls = reduce(getattr, name.split("."), sys.modules[module])
-        except (KeyError, AttributeError):
+            # Nested classes have dotted names, e.g. "MyModel.Status". Don't use getattr:
+            # it would run a module's `__getattr__`, which may import other modules.
+            cls = sys.modules[module]
+            for part in name.split("."):
+                cls = vars(cls)[part]
+        except (KeyError, TypeError):
             cls = None
 
         # Only accept classes at the place where they are defined, not where they

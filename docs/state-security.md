@@ -51,6 +51,9 @@ Django forms, form fields, widgets and form errors are not allowed. Create them 
 
 Classes are only found if their module is already imported, as Tetra never imports a module while unpickling. Define your enums and expressions in modules that are imported at startup, not within functions.
 
+!!! warning
+    A forged token can call the constructor of every allowed class with any arguments. This includes your own components, models, model fields, expressions, lookups and enums. Never import, open or execute something in their constructor or `__setstate__` just because an argument names it.
+
 ### Custom Type Serialization
 
 If you need to serialize a type that is not in the safe list, register a custom pickler for it. `pickle` returns plain data that describes the object, `unpickle` gets this data back and recreates the object:
