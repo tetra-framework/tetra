@@ -10,6 +10,7 @@ from django.http import HttpRequest
 from django.template import RequestContext, TemplateSyntaxError, Context
 from django.template.context_processors import i18n
 from django.template.loader_tags import BlockNode, BLOCK_CONTEXT_KEY
+from django.utils.html import conditional_escape
 from django.utils.safestring import mark_safe, SafeString
 
 from ..exceptions import ComponentError, ComponentNotFound
@@ -476,6 +477,9 @@ def do_attr_tag(parser, token):
     return AttrsNode(args)
 
 
+INVALID_ATTR_NAME_RE = re.compile(r"""[\s"'<>/=]""")
+
+
 class AttrsNode(template.Node):
     def __init__(self, args):
         self.args = args
@@ -519,7 +523,16 @@ class AttrsNode(template.Node):
         for key, value in list(attrs.items()):
             if value is False:
                 del attrs[key]
-        return " ".join(k if v is True else f'{k}="{v}"' for k, v in attrs.items())
+        for key in attrs:
+            if INVALID_ATTR_NAME_RE.search(key):
+                raise ValueError(
+                    f'Invalid attribute name "{key}" in the {{% ... %}} tag: '
+                    "names must not contain whitespace, quotes, <, >, / or =."
+                )
+        return " ".join(
+            k if v is True else f'{k}="{conditional_escape(v)}"'
+            for k, v in attrs.items()
+        )
 
 
 @register.tag("slot")

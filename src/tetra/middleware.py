@@ -13,7 +13,7 @@ from .components.utils import reset_autokey_count
 from .utils import (
     render_scripts,
     render_styles,
-    TetraJSONEncoder,
+    json_for_script,
     check_websocket_support,
     clear_request_id,
 )
@@ -304,7 +304,7 @@ class TetraMiddleware:
             ):
                 # For standard HTML, inject as a small script at the end of body
                 content = response.content.decode()
-                script = f"<script>window.__tetra_messages = {json.dumps(messages, cls=TetraJSONEncoder)};</script>"
+                script = f"<script>window.__tetra_messages = {json_for_script(messages)};</script>"
                 if "</body>" in content:
                     content = content.replace("</body>", f"{script}</body>")
                 else:

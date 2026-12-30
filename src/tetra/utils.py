@@ -63,6 +63,23 @@ def underscore_to_pascal_case(value: str):
     return "".join(word.capitalize() for word in value.split("_"))
 
 
+_JSON_SCRIPT_ESCAPES = {
+    ord("<"): "\\u003C",
+    ord(">"): "\\u003E",
+    ord("&"): "\\u0026",
+}
+
+
+def json_for_script(value: Any) -> str:
+    """Serialize ``value`` to JSON that is safe inside an inline ``<script>`` block.
+
+    ``<``, ``>`` and ``&`` are replaced by their ``\\uXXXX`` escapes (as Django's
+    ``json_script`` does), so the data cannot contain ``</script>`` or ``<!--``. The
+    result still decodes to the original value.
+    """
+    return json.dumps(value, cls=TetraJSONEncoder).translate(_JSON_SCRIPT_ESCAPES)
+
+
 def render_styles(request):
     libs = list(set(component._library for component in request.tetra_components_used))
     return render_to_string("lib_styles.html", {"libs": libs})
@@ -106,9 +123,7 @@ def render_scripts(request, csrf_token, messages=None):
             "include_alpine": request.tetra_scripts_placeholder_include_alpine,
             "csrf_token": csrf_token,
             "debug": settings.DEBUG,
-            "messages": (
-                json.dumps(messages, cls=TetraJSONEncoder) if messages else None
-            ),
+            "messages": json_for_script(messages) if messages else None,
             # Only enable websockets if reactive components are actually used on this page
             "use_websockets": has_reactive_components and websockets_supported,
             # Base Tetra endpoint path (e.g., "__tetra__/")

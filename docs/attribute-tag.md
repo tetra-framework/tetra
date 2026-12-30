@@ -34,6 +34,8 @@ The attributes are processed left to right, and if there is a duplicate attribut
 <div {% ... id="test" attrs title="Forced Title" %}>
 ```
 
+Attribute values are HTML-escaped (autoescaping), unless they are marked safe, which is the case for template literals such as `class="test"`. Attribute names must not contain whitespace, quotes, `<`, `>`, `/` or `=`.
+
 ## Boolean attributes
 
 Boolean values have a special case. If an attribute is set to `False` it is not included in the final HTML. If an attribute is set to `True` it is included in the HTML as just the attribute name, such as `<input checked>`.
