@@ -1502,7 +1502,7 @@ class Component(BasicComponent):
                     # so just skip it
                     continue
 
-            setattr(component, key, state_value)
+            component._set_client_value(key, state_value)
 
         component._is_resumed_from_state = True
         component._resumed_from_state_data = component_state["data"]
@@ -1675,6 +1675,10 @@ class Component(BasicComponent):
             if not isinstance(value, File):
                 tracing_component_load[self].add(item)
         return super().__setattr__(item, value)
+
+    def _set_client_value(self, name, value) -> None:
+        """Sets a public attribute to a value that comes from the client."""
+        setattr(self, name, value)
 
     @property
     def client(self) -> CallbackList:
@@ -2253,7 +2257,7 @@ class FormComponent(Component):
             self.form_errors = self._form.errors.get_json_data(escape_html=True)
             # set the possibly cleaned values back to the component's attributes
             for attr, value in self._form.cleaned_data.items():
-                setattr(self, attr, value)
+                self._set_client_value(attr, value)
             self.form_invalid(self._form)
 
     def _reset(self):
@@ -2433,9 +2437,21 @@ class ModelFormComponent(FormComponent):
         """Additionally to setting the component attribute, set it on the attached
         object, if applicable."""
         super().__setattr__(key, value)
-        if self.object and key in {f.attname for f in self.object._meta.fields}:
-            # if the key is a field of the 'self.object' model, set it on self.object
-            setattr(self.object, key, value)
+        if not self.object:
+            return
+        for field in self.object._meta.fields:
+            if key == field.attname:
+                # if the key is a field of the 'self.object' model, set it on self.object
+                setattr(self.object, key, value)
+            elif key == field.name and key in self.form_class.base_fields:
+                # a foreign key that is part of the form, given as instance or pk
+                is_instance = isinstance(value, models.Model)
+                setattr(self.object, key if is_instance else field.attname, value)
+
+    def _set_client_value(self, name, value) -> None:
+        """Sets the component attribute only. Client data must not reach the attached
+        object before the form has validated it."""
+        super().__setattr__(name, value)
 
     def _reset(self):
         # set an empty model instance and initialize it with defaults
@@ -2453,19 +2469,6 @@ class ModelFormComponent(FormComponent):
         for name in {f.attname for f in self.object._meta.fields}:
             # FIXME: this recursively sets self.object.<attname> again:
             setattr(self, name, getattr(self.object, name))
-
-    def get_form(self, data=None, files=None, **kwargs):
-        """Returns a form, bound to given model instance."""
-        # create an instance of model() and copy component's attributes to it
-        instance = self.object
-        for field_name, field in self.get_form_class().base_fields.items():
-            # print(f"set {field_name} to {getattr(self, field_name)}")
-            if isinstance(field, ModelChoiceField):
-                setattr(instance, f"{field_name}_id", getattr(self, field_name))
-            else:
-                setattr(instance, field_name, getattr(self, field_name))
-
-        return super().get_form()
 
     # def _get_context_object_name(self, is_list=False):
     #     """

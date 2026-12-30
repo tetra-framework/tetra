@@ -86,6 +86,17 @@ class PersonEditor(ModelFormComponent):
 ```
 With a `ModelFormComponent`, as minimum you have to define the `form_class` and `object`, everything else does Tetra for you, like Django's `UpdateView`.
 
+Values from the client reach `self.object` only when the form is validated, and only for the fields that the form may
+change. As in Django, disabled fields, fields that are not in `Meta.fields`, and fields that the form's `__init__()`
+removes are ignored. So before the validation, a method finds the user's input in the component's attributes (e.g.
+`self.first_name`), while `self.object` still has the saved values.
+
+If your own code (`load()` or a method) sets an attribute that is a field of the model, `self.object` is updated too.
+
+!!! warning
+    The component's public attributes always contain what the client has sent, even for disabled fields. Use
+    `form.cleaned_data` or `self.object` in `form_valid()`.
+
 ## Form processing and usage
 
 ### Frontend
