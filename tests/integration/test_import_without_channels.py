@@ -17,13 +17,14 @@ def test_import_tetra_without_channels():
     Test that tetra can be imported without channels,
     but 'from tetra import ReactiveComponent' fails.
     """
-    # Clear tetra from sys.modules
-    to_delete = [name for name in sys.modules if name.startswith("tetra")]
-    for name in to_delete:
-        del sys.modules[name]
-
-    # Mock 'channels' as missing
+    # Mock 'channels' as missing. This also restores the original modules afterwards, as
+    # a second copy of tetra's classes would break other tests.
     with patch.dict(sys.modules, {"channels": None}):
+        # Clear tetra from sys.modules
+        to_delete = [name for name in sys.modules if name.startswith("tetra")]
+        for name in to_delete:
+            del sys.modules[name]
+
         import tetra
 
         assert tetra.__name__ == "tetra"

@@ -14,7 +14,7 @@ It is essential that the Django `SECRET_KEY` is kept secure. It should never be 
 
 ## Security Safeguards
 
-State tokens are encrypted and signed, so a client can neither read nor change them. As a second line of defence, Tetra only unpickles types from a predefined "safe list". Unpickling a token can't import modules or call anything outside that list, and this includes the data of [custom picklers](#custom-type-serialization).
+State tokens are encrypted and signed, so a client can neither read nor change them. As a second line of defence, Tetra only unpickles types from a predefined "safe list". Unpickling a token can't import modules or call anything outside that list, and this includes the data of [custom picklers](#custom-type-serialization). It also can't change objects that exist outside of the token, like classes, model fields or enum members.
 
 !!! warning
     The safe list is defence in depth, it does not replace a secret `SECRET_KEY`. Anyone who knows the key can still forge any component state: load any model instance, pass any arguments to `load()`, or run any database query through a forged QuerySet. If the key has leaked, [rotate it](https://docs.djangoproject.com/en/stable/ref/settings/#secret-key) immediately. Existing state tokens become invalid then.

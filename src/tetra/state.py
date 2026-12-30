@@ -12,6 +12,7 @@ from enum import Enum
 from functools import lru_cache
 from importlib import import_module
 from typing import Any, TYPE_CHECKING
+from types import FunctionType, MethodType
 from io import BytesIO
 from zoneinfo import ZoneInfo
 
@@ -23,6 +24,7 @@ from django.core.exceptions import FieldDoesNotExist
 from django.db.models.query import QuerySet
 from django.db.models import Field, Lookup, Model
 from django.db.models.expressions import BaseExpression
+from django.db.models.fields import _load_field
 from django.db.models.fields.files import FieldFile, FileField
 from django.http import HttpRequest
 from django.template import RequestContext, engines
@@ -323,14 +325,20 @@ class StatePickler(pickle.Pickler):
         return NotImplemented
 
 
-class StateUnpickler(pickle.Unpickler):
+class StateUnpickler(pickle._Unpickler):
     """
-    Restricted unpickler that only allows known types to be unpickled.
+    Restricted unpickler that only allows known types to be unpickled, and only allows
+    objects to be changed that the token created itself.
 
     This is defence in depth: state tokens are encrypted and signed, but if the
     SECRET_KEY leaks, a forged token must not be able to import modules or to call
     anything outside the safe list. It can still contain any forged state.
+
+    This extends the Python implementation of the unpickler, as opcodes can't be
+    overridden in the C implementation (`pickle.Unpickler`).
     """
+
+    dispatch = pickle._Unpickler.dispatch.copy()
 
     # Explicitly allowed globals per module. A token can call each of them with any
     # arguments, so its code (for classes: the constructor and `__setstate__`) must be
@@ -402,6 +410,36 @@ class StateUnpickler(pickle.Unpickler):
         },
     }
 
+    def __init__(self, file: BytesIO):
+        super().__init__(file)
+        # Objects (by ID) that may be used outside of this token, e.g. model fields.
+        self._shared_objects = {}
+
+    def _mark_shared(self, obj: Any) -> Any:
+        self._shared_objects[id(obj)] = obj
+        return obj
+
+    def _load_field(self, *args) -> Any:
+        return self._mark_shared(_load_field(*args))
+
+    def load_build(self) -> None:
+        """Set the state of an object, but never of one that the process shares.
+
+        Otherwise, a forged token could change e.g. a component class for all users.
+        """
+        obj = self.stack[-2]
+        if (
+            isinstance(obj, (type, FunctionType, MethodType, Enum))
+            or id(obj) in self._shared_objects
+        ):
+            raise StateException(
+                f"Unpickling blocked: a shared '{type(obj).__name__}' object must not be "
+                "changed by a state token."
+            )
+        super().load_build()
+
+    dispatch[pickle.BUILD[0]] = load_build
+
     def find_class(self, module: str, name: str) -> Any:
         """Return the requested global if it is allowed, raise StateException if not.
 
@@ -409,7 +447,8 @@ class StateUnpickler(pickle.Unpickler):
         importing a module already executes its code.
         """
         if name in self.SAFE_GLOBALS.get(module, ()):
-            return getattr(import_module(module), name)
+            obj = getattr(import_module(module), name)
+            return self._load_field if obj is _load_field else obj
 
         try:
             # Nested classes have dotted names, e.g. "MyModel.Status". Don't use getattr:
@@ -450,7 +489,7 @@ class StateUnpickler(pickle.Unpickler):
             prefix, data = persistent_id
             if prefix in picklers_by_prefix:
                 pickler = picklers_by_prefix[prefix]
-                return pickler.unpickle(data)
+                return self._mark_shared(pickler.unpickle(data))
         except Exception as e:
             raise StateException(f"Failed to unpickle custom type: {e}")
         raise StateException(

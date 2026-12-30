@@ -8,13 +8,19 @@ import types
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.db.models import CASCADE
+from django.db.models.fields import _load_field
 
+from tetra import Library
+from tetra.components.base import Component
 from tetra.state import (
     StateException,
     picklers_by_prefix,
     pickle_state,
     unpickle_state,
 )
+
+mutation_lib = Library("state_mutation", "main")
 
 calls = []
 
@@ -168,3 +174,59 @@ def test_field_file_only_accepts_model_classes(db):
     data = {"model": Color, "pk": 1, "field_name": "file", "name": "x.txt"}
     with pytest.raises(StateException, match="FileField"):
         unpickle_state(dump_with_persistent_id((b"FieldFile", data)))
+
+
+@mutation_lib.register
+class MutationTarget(Component):
+    template = "<div>{% block default %}{% endblock %}</div>"
+
+
+class Call:
+    """Pickles to a call of the given function."""
+
+    def __init__(self, function, *args):
+        self.function, self.args = function, args
+
+    def __reduce__(self):
+        return self.function, self.args
+
+
+def dump_without_stop(obj) -> bytes:
+    """Protocol 3 has no frames, so the opcodes can be concatenated."""
+    return pickle.dumps(obj, protocol=3)[2:-1]
+
+
+def dump_shared_block() -> bytes:
+    path_key = next(iter(MutationTarget._template.blocks_by_key))
+    data = {"component": MutationTarget, "block_path_key": path_key}
+    return dump_without_stop((b"BlockNode", data)) + pickle.BINPERSID
+
+
+SHARED_OBJECTS = {
+    "component class": lambda: dump_without_stop(MutationTarget),
+    "model class": lambda: dump_without_stop(get_user_model()),
+    "function": lambda: dump_without_stop(CASCADE),
+    "field loader": lambda: dump_without_stop(_load_field),
+    "enum member": lambda: dump_without_stop(Color.RED),
+    "model field": lambda: dump_without_stop(
+        Call(_load_field, "main", "simplemodel", "name")
+    ),
+    "template block": dump_shared_block,
+}
+
+
+@pytest.mark.parametrize("state", [(None, {"hacked": 1}), {"hacked": 1}])
+@pytest.mark.parametrize("key", SHARED_OBJECTS)
+def test_shared_objects_cannot_be_changed(key, state):
+    """Changing them would affect all users of the process, not just this token."""
+    target = b"\x80\x03" + SHARED_OBJECTS[key]()
+    shared = unpickle_state(target + pickle.STOP)
+    try:
+        with pytest.raises(StateException, match="must not be changed"):
+            unpickle_state(
+                target + dump_without_stop(state) + pickle.BUILD + pickle.STOP
+            )
+        assert not hasattr(shared, "hacked")
+    finally:
+        if hasattr(shared, "hacked"):
+            del shared.hacked
