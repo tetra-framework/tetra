@@ -13,6 +13,33 @@ title: Changelog
     After v1.0 we will move to using [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+### Security
+- Uploaded files and form errors were shared between all users of a server process.
+- **Breaking:** Client data only reaches the `object` of a `ModelFormComponent` through the validated form.
+- **Breaking:** `ModelChoiceField`s only accept objects of their (dynamic) queryset, others become `None`.
+- **Breaking:** State tokens end with their session. Pages that are open during the upgrade must be reloaded.
+- **Breaking:** Exceptions in public methods are sent as generic `ServerError`, with details only if `DEBUG=True`.
+- **Breaking:** Anonymous WebSocket clients no longer join the `users` group.
+- **Breaking:** Close WebSockets on logout, and within 60s if the login was revoked (needs a Django session login).
+- **Breaking:** `ReactiveComponent.remove_component()` only removes the component in tabs of the own session.
+- **Breaking:** `Router.url_params` is no longer public: clients could override the parameters of the matched route.
+- **Breaking:** Request IDs must be up to 64 ASCII letters, digits or hyphens (affects custom clients only).
+- **Breaking:** Sets from the client must not contain integers beyond JavaScript's safe range (denial of service).
+- Take name, size and content type of already uploaded files from the encrypted state, not from the client.
+- Remove uploaded files if the request fails or if they don't belong to a file field of the component.
+- Escape the `key` attribute of a component's root element.
+- Client redirects only accept http(s) URLs, `javascript:` URLs are blocked.
+- Forged state tokens can't call model methods or change classes and other shared objects any more.
+- Don't log session keys, and escape and shorten client-controlled values in the log.
+- Verify the esbuild download against pinned SHA-512 hashes.
+- Docs: check the WebSocket origin with `AllowedHostsOriginValidator`, existing projects should add it to `asgi.py`.
+
+### Changed
+- **Breaking:** Uploading a file with another method no longer submits the form, only `submit()` does.
+
+### Fixed
+- Reset the render mode if rendering fails: it leaked into other requests of the same thread.
+- Drop uploads whose temporary file is gone, instead of replacing them with an empty file.
 
 ## [0.11.0] – 2026-12-31
 ### Security
