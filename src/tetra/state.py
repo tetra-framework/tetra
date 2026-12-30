@@ -19,10 +19,11 @@ from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from django.conf import settings
+from django.core.exceptions import FieldDoesNotExist
 from django.db.models.query import QuerySet
 from django.db.models import Field, Lookup, Model
 from django.db.models.expressions import BaseExpression
-from django.db.models.fields.files import FieldFile
+from django.db.models.fields.files import FieldFile, FileField
 from django.http import HttpRequest
 from django.template import RequestContext, engines
 from django.template.loader_tags import BlockNode
@@ -164,13 +165,22 @@ class PickleFieldFile(Pickler):
 
     @staticmethod
     def unpickle(data: dict) -> FieldFile | None:
-        model = data["model"]
+        model, field_name = data["model"], data["field_name"]
+        # Never pass any other name to getattr: it would return e.g. bound methods.
+        try:
+            is_file_field = issubclass(model, Model) and isinstance(
+                model._meta.get_field(field_name), FileField
+            )
+        except (TypeError, FieldDoesNotExist):
+            is_file_field = False
+        if not is_file_field:
+            raise StateException(f"'{field_name}' is not a FileField of {model!r}.")
+
         try:
             instance = model.objects.get(pk=data["pk"])
         except (model.DoesNotExist, AttributeError):
             return None
 
-        field_name = data["field_name"]
         field_file = getattr(instance, field_name)
         if data["name"]:
             field_file.name = data["name"]

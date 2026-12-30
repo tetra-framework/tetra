@@ -1,11 +1,13 @@
 """Forged state tokens must not be able to import modules or call arbitrary code."""
 
+import enum
 import io
 import pickle
 import sys
 import types
 
 import pytest
+from django.contrib.auth import get_user_model
 
 from tetra.state import (
     StateException,
@@ -24,6 +26,10 @@ def record_call():
 class Payload:
     def __reduce__(self):
         return record_call, ()
+
+
+class Color(enum.Enum):
+    RED = "r"
 
 
 def dump_with_persistent_id(persistent_id) -> bytes:
@@ -136,9 +142,29 @@ def test_blocked_module_is_not_imported():
 
 
 def test_pickle_state_contains_no_nested_pickle(db):
-    from django.contrib.auth import get_user_model
-
     user = get_user_model().objects.create(username="x")
     data = pickle_state([user])
     assert data.count(b"\x80" + bytes([pickle.DEFAULT_PROTOCOL])) == 1
     assert unpickle_state(data) == [user]
+
+
+@pytest.mark.parametrize(
+    "field_name", ["delete", "username", "groups", "does_not_exist", "__class__"]
+)
+def test_field_file_only_returns_file_fields(db, field_name):
+    """A forged name must not hand out bound methods or other attributes."""
+    user = get_user_model().objects.create(username="x")
+    data = {
+        "model": get_user_model(),
+        "pk": user.pk,
+        "field_name": field_name,
+        "name": "",
+    }
+    with pytest.raises(StateException, match="FileField"):
+        unpickle_state(dump_with_persistent_id((b"FieldFile", data)))
+
+
+def test_field_file_only_accepts_model_classes(db):
+    data = {"model": Color, "pk": 1, "field_name": "file", "name": "x.txt"}
+    with pytest.raises(StateException, match="FileField"):
+        unpickle_state(dump_with_persistent_id((b"FieldFile", data)))
