@@ -82,7 +82,7 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
         logger.debug(f"Subscribed '{self.channel_name}' to 'broadcast' group.")
 
         # Connect to users group, if logged in
-        if self.user:
+        if self.user.is_authenticated:
             await self.channel_layer.group_add("users", self.channel_name)
             self.subscribed_groups.add("users")
             logger.debug(f"Subscribed '{self.channel_name}' to 'users' group.")

@@ -491,3 +491,23 @@ async def test_handle_subscribe_own_session_group(tetra_ws_communicator):
         response["payload"]["message"]
         == "No manually joining of session groups allowed."
     )
+
+
+@pytest.mark.django_db
+async def test_anonymous_client_does_not_join_users_group():
+    """The `users` group is for authenticated users only."""
+    from channels.testing import WebsocketCommunicator
+    from django.contrib.auth.models import AnonymousUser
+    from django.contrib.sessions.backends.db import SessionStore
+    from tetra.consumers import TetraConsumer
+
+    session = SessionStore()
+    session.create()
+    communicator = WebsocketCommunicator(TetraConsumer.as_asgi(), "/ws/tetra/")
+    communicator.scope.update({"session": session, "user": AnonymousUser()})
+    connected, _ = await communicator.connect()
+    assert connected
+
+    await ComponentDispatcher.notify("users", "tetra:internal", {})
+    assert await communicator.receive_nothing()
+    await communicator.disconnect()
