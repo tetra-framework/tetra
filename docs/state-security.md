@@ -135,6 +135,10 @@ In multi-client scenarios, a component's state can become stale when database ob
 4. The client automatically removes the stale component from the DOM
 5. A `tetra:component-stale` event is dispatched for custom handling if needed
 
+If the state token itself can't be used any more, because it is expired or its session has ended, the server returns a
+**410 Gone** with the error code `"InvalidComponentState"`. The component stays in the DOM, but the user has to reload the
+page.
+
 **Example scenario:**
 ```python
 class TodoItem(ReactiveComponent):

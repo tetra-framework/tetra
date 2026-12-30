@@ -217,7 +217,8 @@ Errors use a standardized structure within the unified protocol response. When `
 }
 ```
 
-- `code`: `ServerError` if a public method raised an exception, or a specific error code like `StaleComponentState`.
+- `code`: `ServerError` if a public method raised an exception, or a specific error code like `StaleComponentState` or
+  `InvalidComponentState`.
 - `message`: A human-readable error message.
 
 If `settings.DEBUG` is `True`, `code` and `message` contain the class name and the text of the exception. In production,

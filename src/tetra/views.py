@@ -140,9 +140,21 @@ def _component_method(request) -> HttpResponse:
         logger.debug(f"Decoding component state for '{Component.__name__}'")
         component = Component.from_state(component_state, request)
     except StateException as e:
-        # Re-raise with component name for better debugging
-        raise StateException(
-            f"Failed to decode state for component '{Component.__name__}': {e}"
+        # This is not a server error: tokens end with the session, or expire.
+        logger.warning(
+            "Failed to decode state for component '%s': %s", Component.__name__, e
+        )
+        return JsonResponse(
+            {
+                "protocol": "tetra-1.0",
+                "type": "call.response",
+                "success": False,
+                "error": {
+                    "code": "InvalidComponentState",
+                    "message": "The state of this component has expired. Reload the page.",
+                },
+            },
+            status=410,
         )
     except StaleComponentStateError as e:
         # Component state references data that no longer exists
