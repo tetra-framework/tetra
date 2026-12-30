@@ -13,6 +13,11 @@ class Command(BaseCommand):
             nargs="*",
             help="'app_name' or 'app_name.library_name' of an application/library_name to build css/js for.",
         )
+        parser.add_argument(
+            "--force",
+            action="store_true",
+            help="Rebuild even if nothing has changed. Run 'collectstatic' afterwards.",
+        )
 
     def handle(self, *args, **options):
         libs_to_build = []
@@ -36,4 +41,4 @@ class Command(BaseCommand):
                 for lib in app_libs.values():
                     libs_to_build.append(lib)
 
-        build(libs_to_build)
+        build(libs_to_build, force=options["force"])

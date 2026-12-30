@@ -14,6 +14,7 @@ title: Changelog
 
 ## [Unreleased]
 ### Fixed
+- Add the `--force` option to `tetrabuild`, which was documented in 0.7.1 but missing. When building single libraries, it keeps the collected files of all others.
 - Rebuild component JS/CSS after a Tetra update: `tetrabuild` and `runserver` kept assets built by an older version, which could break component calls.
 
 ## [0.10.3] – 2026-12-30

@@ -6,9 +6,17 @@ from django.conf import settings
 from tetra import Library
 
 
+def get_all_libraries() -> list[Library]:
+    return list(
+        itertools.chain.from_iterable(d.values() for d in Library.registry.values())
+    )
+
+
 def build(libs_to_build, force=False):
-    # Clear old static files before building
-    if force and hasattr(settings, "STATIC_ROOT") and settings.STATIC_ROOT:
+    # Clear old static files before a full rebuild. When only some libraries are built,
+    # the files of the others must be kept; each library clears its own files anyway.
+    is_full_build = len(libs_to_build) == len(get_all_libraries())
+    if force and is_full_build and getattr(settings, "STATIC_ROOT", None):
         tetra_pattern = os.path.join(settings.STATIC_ROOT, "*/tetra/")
         for tetra_dir in glob.glob(tetra_pattern):
             if os.path.exists(tetra_dir):
@@ -22,7 +30,4 @@ def build(libs_to_build, force=False):
 
 
 def runserver_build():
-    libs_to_build = list(
-        itertools.chain.from_iterable(d.values() for d in Library.registry.values())
-    )
-    build(libs_to_build)
+    build(get_all_libraries())

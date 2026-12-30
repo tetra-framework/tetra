@@ -162,6 +162,13 @@ You can also manually run the component build process with:
 $ python manage.py tetrabuild
 ```
 
+Libraries that haven't changed since the last build are skipped. Use `--force` to rebuild them anyway, and run `collectstatic` afterwards if you use `STATIC_ROOT`, as this removes the old collected files:
+
+```
+$ python manage.py tetrabuild --force
+$ python manage.py tetrabuild myapp.default --force
+```
+
 ## .gitignore
 
 While you might want to use a common [Django .gitignore file like from gitignore.io](https://www.toptal.com/developers/gitignore/api/django), you should add this to not accidentally check in cache files into your VCS:
