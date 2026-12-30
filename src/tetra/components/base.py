@@ -1461,13 +1461,13 @@ class Component(BasicComponent):
             elif is_subclass_of(AttributeType, UploadedFile):
                 if state_value:
                     # if the file was reconstructed from the client data (which
-                    # doesn't contain the temp_path anymore), recover the temp_path
-                    # from the original state (decoded from the encrypted token)
+                    # doesn't contain the temp_path anymore), use the original file
+                    # from the encrypted state. The client's name, size and
+                    # content_type must not be trusted.
                     if getattr(state_value, "_reconstructed", False):
                         original_value = getattr(component, key, None)
                         if isinstance(original_value, NamedTemporaryUploadedFile):
-                            # reuse the original file handle.
-                            state_value.file = original_value.file
+                            state_value = original_value
                         else:
                             # if the file is not in the original state, it means it
                             # was not uploaded by this user in a previous request.

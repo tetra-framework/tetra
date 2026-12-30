@@ -130,6 +130,36 @@ def test_legit_file_persistence():
     print("SUCCESS: Legit file persistence works!")
 
 
+def _resume_with_echoed_file(request, **metadata):
+    """Resumes a component that has a 5 bytes text file in its state.
+
+    ``metadata`` is what the client claims about that file."""
+    file = NamedTemporaryUploadedFile(
+        name="legit.txt", content_type="text/plain", size=5, charset="utf-8"
+    )
+    file.file.write(b"legit")
+    file.file.flush()
+    comp = FileComponent(request)
+    comp.my_file = file
+    data = {"my_file": {"__type": "file", **metadata}, "key": comp.key}
+    state = {"encrypted": encode_component(comp), "data": data}
+    return FileComponent.from_state(from_json(to_json(state)), request)
+
+
+@pytest.mark.django_db
+def test_file_metadata_is_not_taken_from_client(tetra_request):
+    """Validators for name, size and type must see the values of the real upload."""
+    comp = _resume_with_echoed_file(
+        tetra_request, name="evil.exe", size=1, content_type="image/png"
+    )
+    for file in (comp.my_file, comp._temp_files["my_file"]):
+        assert file.name == "legit.txt"
+        assert file.size == 5
+        assert file.content_type == "text/plain"
+        assert file.read() == b"legit"
+        file.seek(0)
+
+
 if __name__ == "__main__":
     # This is just to allow running it directly if needed
     pass
