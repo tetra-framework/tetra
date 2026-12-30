@@ -1,5 +1,7 @@
 import logging
 import urllib.request
+import base64
+import hashlib
 import json
 import tarfile
 import shutil
@@ -15,6 +17,18 @@ logger = logging.getLogger(__name__)
 
 # The version of esbuild to use
 ESBUILD_VERSION = "0.27.2"
+
+# SHA-512 of the esbuild archive per platform, copied from the `dist.integrity`
+# field of https://registry.npmjs.org/@esbuild/<platform>/<version>.
+# These hashes belong to ESBUILD_VERSION and MUST be updated together with it.
+ESBUILD_INTEGRITY = {
+    "linux-x64": "sha512-uwp2Tip5aPmH+NRUwTcfLb+W32WXjpFejTIOWZFw/v7/KnpCDKG66u4DLcurQpiYTiYwQ9B7KOeMJvLCu/OvbA==",
+    "linux-arm64": "sha512-hYxN8pr66NsCCiRFkHUAsxylNOcAQaxSSkHMMjcpx0si13t1LHFphxJZUiGwojB1a/Hd5OiPIqDdXONia6bhTw==",
+    "darwin-x64": "sha512-ZxtijOmlQCBWGwbVmwOF/UCzuGIbUkqB1faQRf5akQmxRJ1ujusWsb3CVfk/9iZKr2L5SMU5wPBi1UWbvL+VQA==",
+    "darwin-arm64": "sha512-davCD2Zc80nzDVRwXTcQP/28fiJbcOwvdolL0sOiOsbwBa72kegmVU0Wrh1MYrbuCL98Omp5dVhQFWRKR2ZAlg==",
+    "windows-x64": "sha512-sRdU18mcKf7F+YgheI/zGf5alZatMUTKj/jNS6l744f9u3WFu4v7twcUI9vu4mknF4Y9aDlblIie0IM+5xxaqQ==",
+    "windows-arm64": "sha512-Yaf78O/B3Kkh+nKABUF++bvJv5Ijoy9AN1ww904rOXZFLWVc5OLOfL56W+C8F9xn5JQZa3UX6m+IktJnIb1Jjg==",
+}
 
 
 def get_setting(name) -> Any:
@@ -48,6 +62,16 @@ def download_esbuild(plat_key: str, dest_path: Path):
     try:
         urllib.request.urlretrieve(url, temp_tgz)
 
+        digest = hashlib.sha512(temp_tgz.read_bytes()).digest()
+        actual = "sha512-" + base64.b64encode(digest).decode()
+        expected = ESBUILD_INTEGRITY[plat_key]
+        if actual != expected:
+            raise ValueError(
+                f"Integrity check failed for esbuild {ESBUILD_VERSION} ({plat_key}) "
+                f"downloaded from {url}: expected {expected}, got {actual}. "
+                "Refusing to install — retry, or set TETRA_ESBUILD_PATH to your own binary."
+            )
+
         # Extract
         extract_dir = dest_path.parent / f"temp_{plat_key}"
         if extract_dir.exists():
@@ -55,7 +79,7 @@ def download_esbuild(plat_key: str, dest_path: Path):
         extract_dir.mkdir(parents=True)
 
         with tarfile.open(temp_tgz, "r:gz") as tar:
-            tar.extractall(path=extract_dir)
+            tar.extractall(path=extract_dir, filter="data")
 
         bin_name = "esbuild.exe" if "windows" in plat_key else "esbuild"
 
