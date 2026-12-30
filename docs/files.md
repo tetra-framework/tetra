@@ -23,6 +23,18 @@ class PersonComponent(FormComponent):
     form_class = PersonForm
 ```
 
+### Temporary files
+
+Tetra removes an uploaded file immediately if the request is rejected, the component method fails, or the file does not belong to a file field of the component. All other files stay in the [temporary upload directory](settings.md#tetra_temp_upload_path) until the component moves them, e.g. by saving a model form, or the form is reset. If this never happens, e.g. because the user leaves the page, nothing removes them.
+
+So run the `cleanup_temp_uploads` command periodically, e.g. as a daily cron job. It removes all temporary files that are older than 24 hours, or than the given `--max-age-hours`:
+
+```bash
+python manage.py cleanup_temp_uploads
+```
+
+Files are written to the disk before Tetra can check the request, and Django does not limit the size of uploaded files. Limit the size of the request body in the web server in front of Django, e.g. using `client_max_body_size` in nginx.
+
 ## File downloads
 
 You can place any link to a staticfile as `<a href="...>` tag in a component. This is like in normal HTML code, there is nothing special in it.

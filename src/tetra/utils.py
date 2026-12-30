@@ -185,7 +185,10 @@ class NamedTemporaryUploadedFile(UploadedFile):
         charset: The character set of the file.
         content_type_extra: Extra content type parameters.
         temp_path: The path to the temporary file. If given, that file is reused.
+        accepted: True if the file was assigned to a file property of a component.
     """
+
+    accepted = False
 
     def __init__(
         self,
@@ -278,12 +281,16 @@ class NamedTemporaryFileUploadHandler(FileUploadHandler):
     def __init__(self, request=None):
         super().__init__(request)
         self.file = None
+        # All files created for this request, by their path on the server. Don't get the
+        # path from the file later, as reopening the file can change it.
+        self._created_files: dict[str, NamedTemporaryUploadedFile] = {}
 
     def new_file(self, *args, **kwargs):
         super().new_file(*args, **kwargs)
         self.file = NamedTemporaryUploadedFile(
             self.file_name, self.content_type, 0, self.charset, self.content_type_extra
         )
+        self._created_files[self.file.temporary_file_path()] = self.file
 
     def receive_data_chunk(self, raw_data, start):
         self.file.write(raw_data)
@@ -301,6 +308,15 @@ class NamedTemporaryFileUploadHandler(FileUploadHandler):
                 os.remove(temp_location)
             except FileNotFoundError:
                 pass
+
+    def remove_files(self, keep_accepted: bool) -> None:
+        """Remove the temporary files of this request, except accepted ones if wanted."""
+        for path, file in self._created_files.items():
+            if keep_accepted and file.accepted:
+                continue
+            file.close()
+            # the component may have moved or removed the file already
+            Path(path).unlink(missing_ok=True)
 
 
 class TetraJSONEncoder(json.JSONEncoder):

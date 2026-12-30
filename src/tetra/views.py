@@ -25,9 +25,19 @@ REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}")
 @csrf_exempt
 def component_method(request, *args, **kwargs):
     """Override default upload handlers, to create a "persistent" temporary file for
-    file uploads that are done using Tetra methods."""
-    request.upload_handlers = [NamedTemporaryFileUploadHandler(request)]
-    return _component_method(request, *args, **kwargs)
+    file uploads that are done using Tetra methods.
+
+    Files that no component took over are removed again. After an error, these are all
+    files, as the client gets no new state that refers to them."""
+    upload_handler = NamedTemporaryFileUploadHandler(request)
+    request.upload_handlers = [upload_handler]
+    successful = False
+    try:
+        response = _component_method(request, *args, **kwargs)
+        successful = response.status_code < 400
+        return response
+    finally:
+        upload_handler.remove_files(keep_accepted=successful)
 
 
 @csrf_protect
@@ -152,6 +162,9 @@ def _component_method(request) -> HttpResponse:
             },
             status=410,  # 410 Gone - resource no longer available
         )
+
+    for file in component._temp_files.values():
+        file.accepted = True
 
     # Handle special _refresh method by just rendering the component
     if is_refresh:
