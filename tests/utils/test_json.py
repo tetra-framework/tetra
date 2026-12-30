@@ -1,4 +1,7 @@
 import datetime
+import json
+
+import pytest
 from django.contrib.messages.storage.base import Message
 from django.db import models
 
@@ -65,6 +68,19 @@ def test_set():
     decoded = from_json(json_str)
     assert decoded["data"]["s"] == s
     assert isinstance(decoded["data"]["s"], set)
+
+
+@pytest.mark.parametrize("number", [2**53, -(2**53), 2**61 - 1])
+def test_set_with_unsafe_integer_is_rejected(number):
+    """Multiples of 2**61-1 have the same hash, so many of them block the server."""
+    s = json.dumps({"__type": "set", "value": [1, number]})
+    with pytest.raises(json.JSONDecodeError, match=f"{number}.*safe integer range"):
+        from_json(s)
+
+
+def test_set_with_largest_safe_integers():
+    s = {2**53 - 1, -(2**53) + 1, 1.5, "a", True, None}
+    assert from_json(to_json({"s": s}))["s"] == s
 
 
 def test_model(db):

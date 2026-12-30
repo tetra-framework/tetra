@@ -36,6 +36,9 @@ from tetra.types import ComponentData
 #  someday[tm]
 unsupported_modules = ["wagtail.documents", "wagtail.images"]
 
+# Largest integer that JavaScript can represent exactly (Number.MAX_SAFE_INTEGER)
+MAX_SAFE_INTEGER = 2**53 - 1
+
 logger = logging.getLogger(__name__)
 
 
@@ -417,6 +420,16 @@ class TetraJSONDecoder(json.JSONDecoder):
         if _type == "datetime":
             return datetime_parser.parse(obj["value"])
         elif _type == "set":
+            for value in obj["value"]:
+                # Integers that share their hash (multiples of 2**61-1) would make
+                # set() quadratic. JavaScript can't send exact values of that size.
+                if isinstance(value, int) and abs(value) > MAX_SAFE_INTEGER:
+                    raise json.JSONDecodeError(
+                        f"Set contains {value}, which is outside of JavaScript's safe "
+                        f"integer range (±{MAX_SAFE_INTEGER}). Send it as a string.",
+                        "",
+                        0,
+                    )
             return set(obj["value"])
         elif _type == "file":
             # Never accept a temp_path from the client: it would let a client
