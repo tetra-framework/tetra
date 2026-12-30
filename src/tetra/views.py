@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 
 from django.http import (
     HttpResponseNotFound,
@@ -17,6 +18,8 @@ from .state import StateException
 
 
 logger = logging.getLogger(__name__)
+
+REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9-]{1,64}")
 
 
 @csrf_exempt
@@ -44,8 +47,19 @@ def _component_method(request) -> HttpResponse:
             logger.error("Unsupported content type: %s", request.content_type)
             return HttpResponseBadRequest()
 
-        # Extract request ID and store it in context variable
-        if isinstance(payload, dict) and payload.get("id"):
+        # Extract request ID and store it in context variable. It is sent to all
+        # subscribers of a changed model, so don't accept arbitrary data. A missing ID
+        # is allowed, the client may also create an empty one.
+        if isinstance(payload, dict) and payload.get("id") not in (None, ""):
+            if not (
+                isinstance(payload["id"], str)
+                and REQUEST_ID_PATTERN.fullmatch(payload["id"])
+            ):
+                logger.error(
+                    "Invalid request ID in payload: it must be a string of up to 64 "
+                    "letters, digits or hyphens"
+                )
+                return HttpResponseBadRequest()
             request_id.set(payload["id"])
 
         # Validate protocol and extract payload

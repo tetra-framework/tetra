@@ -48,7 +48,7 @@ A request to execute a public method on a component.
 ```
 
 - `protocol`: Version of the Tetra protocol (currently `"tetra-1.0"`).
-- `id`: Unique request identifier (for matching responses).
+- `id`: Unique request identifier (for matching responses). Optional, up to 64 ASCII letters, digits or hyphens.
 - `type`: Message type (currently `"call"`).
 - `payload`: Object containing request-specific data.
 
