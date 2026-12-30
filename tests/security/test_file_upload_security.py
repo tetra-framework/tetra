@@ -6,7 +6,7 @@ from tetra import Library, public
 from tetra.utils import to_json, from_json, NamedTemporaryUploadedFile
 from tetra.components.base import Component, FormComponent
 from django import forms
-from tetra.state import encode_component
+from tetra.state import decode_component, encode_component
 
 my_lib = Library("reproduce", "main")
 
@@ -158,6 +158,24 @@ def test_file_metadata_is_not_taken_from_client(tetra_request):
         assert file.content_type == "text/plain"
         assert file.read() == b"legit"
         file.seek(0)
+
+
+@pytest.mark.django_db
+def test_vanished_temp_file_is_dropped(tetra_request, monkeypatch):
+    """Another request may move the temp file while the state is being resumed."""
+    from tetra.components import base
+
+    def decode_and_lose_file(*args):
+        component = decode_component(*args)
+        os.remove(component.my_file.temporary_file_path())
+        return component
+
+    monkeypatch.setattr(base, "decode_component", decode_and_lose_file)
+    comp = _resume_with_echoed_file(
+        tetra_request, name="legit.txt", size=5, content_type="text/plain"
+    )
+    assert comp.my_file is None
+    assert comp._temp_files == {}
 
 
 if __name__ == "__main__":

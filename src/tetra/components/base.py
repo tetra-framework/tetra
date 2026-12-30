@@ -1485,17 +1485,17 @@ class Component(BasicComponent):
                         state_value.file.name
                     ):
                         component_state["data"][key] = None
-                        if key in component._temp_files:
-                            del component._temp_files[key]
+                        component._temp_files.pop(key, None)
+                        state_value = None
+                    else:
+                        # save file in a separate dict so we can access it easier
+                        component._temp_files[key] = state_value
 
                 else:
                     # if there is no valid file in the request, it means the file was
                     # not correctly uploaded or removed from the input field,
                     # so just skip it
                     continue
-
-                # save file in a separate dict so we can access it easier
-                component._temp_files[key] = state_value
 
             setattr(component, key, state_value)
 
