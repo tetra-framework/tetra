@@ -413,7 +413,7 @@ class ComponentRenderer(BaseRenderer):
         extra_tags = self.component.get_extra_tags()
 
         if self.component.key:
-            extra_tags.update({"key": self.component.key})
+            extra_tags.update({"key": escape(self.component.key)})
 
         if mode == RenderDataMode.UPDATE and self.component._is_resumed_from_state:
             data_json = escape(to_json(self.component._render_data()))
@@ -555,6 +555,8 @@ class BasicComponent:
         This method can be overridden in subclasses to add custom
         attributes or classes to the component's HTML. Don't forget to call
         super().get_extra_tags() in your own implementation.
+
+        The values are printed as they are, so escape() anything that is not a constant.
         """
         return {"tetra-component-id": self.component_id}
 
