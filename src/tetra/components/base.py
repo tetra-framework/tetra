@@ -388,10 +388,12 @@ class ComponentRenderer(BaseRenderer):
             thread_local._tetra_render_mode = mode
             set_thread_local = True
 
-        html = super().render(**kwargs)
-
-        if set_thread_local:
-            del thread_local._tetra_render_mode
+        try:
+            html = super().render(**kwargs)
+        finally:
+            # The worker thread is reused for other requests, even if rendering fails.
+            if set_thread_local:
+                del thread_local._tetra_render_mode
 
         tag_name = re.match(r"^\s*(<!--.*-->)?\s*<\w+", html)
         if not tag_name:
