@@ -2278,14 +2278,18 @@ class FormComponent(Component):
         """
 
         # first, clear all temporary files saved in the component
-        try:
-            for attr_name, file in self._temp_files.items():
-                self._temp_files.pop(attr_name)
-                self.client._setValueByName(attr_name, "")
-                os.remove(file.name)
-        except FileNotFoundError:
-            # ignore any errors during file removal, file might be already deleted.
-            pass
+        # Only the server-generated temp path is removed, never the client-chosen
+        # upload name (file.name).
+        for attr_name, file in list(self._temp_files.items()):
+            self._temp_files.pop(attr_name)
+            self.client._setValueByName(attr_name, "")
+            if file.file is None:
+                continue
+            try:
+                os.remove(file.temporary_file_path())
+            except FileNotFoundError:
+                # file might be already deleted or moved by a successful form save.
+                pass
 
         # second, get a new form without any data, with just initial values of the
         # Form class
