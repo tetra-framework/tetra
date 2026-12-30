@@ -14,37 +14,65 @@ It is essential that the Django `SECRET_KEY` is kept secure. It should never be 
 
 ## Security Safeguards
 
-To protect against potential security vulnerabilities, Tetra implements strict type checking during the unpickling process. Only types from a predefined "safe list" are allowed to be unpickled. This prevents arbitrary code execution even if an attacker manages to forge an encrypted state token.
+State tokens are encrypted and signed, so a client can neither read nor change them. As a second line of defence, Tetra only unpickles types from a predefined "safe list". Unpickling a token can't import modules or call anything outside that list, and this includes the data of [custom picklers](#custom-type-serialization).
+
+!!! warning
+    The safe list is defence in depth, it does not replace a secret `SECRET_KEY`. Anyone who knows the key can still forge any component state: load any model instance, pass any arguments to `load()`, or run any database query through a forged QuerySet. If the key has leaked, [rotate it](https://docs.djangoproject.com/en/stable/ref/settings/#secret-key) immediately. Existing state tokens become invalid then.
 
 ### Safe Types
 
 The following types are allowed by default:
 
 **Built-in types:**
-- Basic types: `str`, `int`, `float`, `bool`, `bytes`, `bytearray`, `complex`, `range`, `type`, `NoneType`
+- Basic types: `str`, `int`, `float`, `bool`, `bytes`, `bytearray`, `complex`, `range`, `None`
 - Collections: `list`, `dict`, `set`, `frozenset`, `tuple`
-- Utilities: `slice`, `object`, `Ellipsis`, `NotImplementedType`
+- Utilities: `slice`, `object`, `iter`, `Ellipsis`, `NotImplemented`
 
 **Standard library types:**
 - `datetime`: `datetime`, `date`, `time`, `timedelta`, `timezone`
+- `zoneinfo`: `ZoneInfo`
 - `decimal`: `Decimal`
 - `collections`: `OrderedDict`, `defaultdict`, `Counter`, `deque`
-- `pathlib`: `PurePath`, `PosixPath`, `WindowsPath`
+- `itertools`: `islice`, `chain`, `cycle`, `repeat`, `count`
+- `pathlib`: `PurePath`, `PurePosixPath`, `PosixPath`, `WindowsPath`
 - `uuid`: `UUID`
+- `enum`: all `Enum` classes, including Django's `TextChoices` and `IntegerChoices`
 
 **Django types:**
-- `django.utils.safestring`: `SafeString`, `SafeData`, `SafeText`
-- Django models (automatically detected)
-- Django forms
-- Django QuerySets (handled via custom picklers)
+- `django.utils.safestring`: `SafeString`, `SafeData`
+- Django models
+- Django QuerySets, including annotations, custom expressions, lookups and model fields
 
 **Tetra types:**
 - All Tetra component classes
 - Custom types registered via the `@register_pickler` decorator
 
+Django forms, form fields, widgets and form errors are not allowed. Create them in `load()` instead of keeping them in the state.
+
+Classes are only found if their module is already imported, as Tetra never imports a module while unpickling. Define your enums and expressions in modules that are imported at startup, not within functions.
+
 ### Custom Type Serialization
 
-If you need to serialize a type that is not in the safe list, you must register a custom pickler for it. See the implementation of `PickleModel`, `PickleQuerySet`, or `PickleFieldFile` in `src/tetra/state.py` for examples.
+If you need to serialize a type that is not in the safe list, register a custom pickler for it. `pickle` returns plain data that describes the object, `unpickle` gets this data back and recreates the object:
+
+```python
+from tetra.state import Pickler, register_pickler
+
+@register_pickler(Money, b"Money")
+class PickleMoney(Pickler):
+    @staticmethod
+    def pickle(obj):
+        return {"amount": obj.amount, "currency": obj.currency}
+
+    @staticmethod
+    def unpickle(data):
+        return Money(data["amount"], data["currency"])
+```
+
+The data may only contain safe types itself.
+
+!!! danger
+    Never call `pickle.loads()` in `unpickle()`: it bypasses the safe list. Picklers written for Tetra 0.10.2 or older that do this must be changed to return plain data.
 
 !!! warning
     If you attempt to use a variable type that is not in the safe list and doesn't have a custom pickler, you will receive a `StateException` during unpickling with a message like: `"Unpickling blocked: 'module.ClassName' is not in the allowed list."`
@@ -70,7 +98,7 @@ A number of optimizations have been made to ensure that the Pickled state is eff
 
 - QuerySets are saved in raw query form, not including any of the results. After unpickling, they are then lazily run to retrieve results from the database when required.
 
-- Template Blocks passed to a component are saved as just a reference to where they originated. This is almost always possible. It includes blocks defined within a component's template, or blocks in templates loaded using a Django built-in template loader.
+- Template Blocks passed to a component are saved as just a reference to where they originated. This is almost always possible. It includes blocks defined within a component's template, or blocks in templates loaded using a Django built-in template loader. Blocks in templates created from a string can be rendered, but not resumed.
 
 - When a component runs its `load` method, it tracks what properties are set. These are then excluded from the data when pickling. The `load` method is re-run after unpickling using the same arguments it was originally passed, or updated arguments if it is being resumed as a child component.
 

@@ -5,23 +5,27 @@ import pickle
 import time
 import hmac
 import hashlib
+import sys
 from copy import copy
+from enum import Enum
+from functools import lru_cache, reduce
+from importlib import import_module
 from typing import Any, TYPE_CHECKING
 from io import BytesIO
+from zoneinfo import ZoneInfo
 
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from django.conf import settings
 from django.db.models.query import QuerySet
-from django.db.models import Model
+from django.db.models import Field, Lookup, Model
+from django.db.models.expressions import BaseExpression
 from django.db.models.fields.files import FieldFile
 from django.http import HttpRequest
 from django.template import RequestContext, engines
-from django.template.base import Origin
 from django.template.loader_tags import BlockNode
 from django.utils.functional import Promise, SimpleLazyObject, LazyObject
-from functools import lru_cache
 
 from .exceptions import ComponentError
 from .utils import isclassmethod, NamedTemporaryUploadedFile
@@ -36,7 +40,7 @@ loading_libraries = False
 find_libraries_done = False
 
 # State protocol version for security migrations
-STATE_VERSION = 1
+STATE_VERSION = 2
 
 # Default state token expiration time in seconds (24 hours)
 # Can be overridden via TETRA_STATE_MAX_AGE in Django settings
@@ -66,16 +70,22 @@ class Pickler:
     the `register_pickler` decorator, e.g.
 
     ```python
-    @register_pickler(MyObjectPickler, b"MyObject")
+    @register_pickler(MyObject, b"MyObject")
     ```
+
+    `pickle` returns plain data (dicts, lists, strings, model classes, ...) that
+    describes the object, `unpickle` gets that data back and recreates the object.
+    The data itself passes through `StateUnpickler`, so it may only contain safe types.
+
+    Never call `pickle.loads()` in `unpickle`: it bypasses the safe list.
     """
 
     @staticmethod
-    def pickle(obj: Any) -> bytes | None:
+    def pickle(obj: Any) -> Any | None:
         pass
 
     @staticmethod
-    def unpickle(bs: bytes) -> Any:
+    def unpickle(data: Any) -> Any:
         pass
 
 
@@ -109,17 +119,14 @@ def resolve_lazy_object(lazy_object: Model | LazyObject) -> Model:
 @register_pickler(QuerySet, b"QuerySet")
 class PickleQuerySet(Pickler):
     @staticmethod
-    def pickle(qs: QuerySet) -> bytes | None:
-        return pickle.dumps(
-            {
-                "model": qs.model,
-                "query": qs.query,
-            }
-        )
+    def pickle(qs: QuerySet) -> dict | None:
+        return {
+            "model": qs.model,
+            "query": qs.query,
+        }
 
     @staticmethod
-    def unpickle(bs: bytes) -> Any:
-        data = pickle.loads(bs)
+    def unpickle(data: dict) -> Any:
         qs = data["model"].objects.all()
         qs.query = data["query"]
         return qs
@@ -128,17 +135,14 @@ class PickleQuerySet(Pickler):
 @register_pickler(Model, b"Model")
 class PickleModel(Pickler):
     @staticmethod
-    def pickle(obj: Model) -> bytes | None:
-        return pickle.dumps(
-            {
-                "class": type(obj),
-                "pk": obj.pk,
-            }
-        )
+    def pickle(obj: Model) -> dict | None:
+        return {
+            "class": type(obj),
+            "pk": obj.pk,
+        }
 
     @staticmethod
-    def unpickle(bs: bytes) -> Model | None:
-        data = pickle.loads(bs)
+    def unpickle(data: dict) -> Model | None:
         model = data["class"]
         try:
             return model.objects.get(pk=data["pk"])
@@ -149,19 +153,16 @@ class PickleModel(Pickler):
 @register_pickler(FieldFile, b"FieldFile")
 class PickleFieldFile(Pickler):
     @staticmethod
-    def pickle(obj: FieldFile) -> bytes | None:
-        return pickle.dumps(
-            {
-                "model": type(obj.instance),
-                "pk": obj.instance.pk,
-                "field_name": obj.field.name,
-                "name": obj.name,
-            }
-        )
+    def pickle(obj: FieldFile) -> dict | None:
+        return {
+            "model": type(obj.instance),
+            "pk": obj.instance.pk,
+            "field_name": obj.field.name,
+            "name": obj.name,
+        }
 
     @staticmethod
-    def unpickle(bs: bytes) -> FieldFile | None:
-        data = pickle.loads(bs)
+    def unpickle(data: dict) -> FieldFile | None:
         model = data["model"]
         try:
             instance = model.objects.get(pk=data["pk"])
@@ -178,20 +179,17 @@ class PickleFieldFile(Pickler):
 @register_pickler(NamedTemporaryUploadedFile, b"NamedTemporaryUploadedFile")
 class PickleNamedTemporaryUploadedFile(Pickler):
     @staticmethod
-    def pickle(file: NamedTemporaryUploadedFile) -> bytes | None:
+    def pickle(file: NamedTemporaryUploadedFile) -> dict | None:
         # return a reference to file's temporary location
-        return pickle.dumps(
-            {
-                "name": file.name,
-                "size": file.size,
-                "content_type": file.content_type,
-                "temp_path": file.temporary_file_path(),
-            }
-        )
+        return {
+            "name": file.name,
+            "size": file.size,
+            "content_type": file.content_type,
+            "temp_path": file.temporary_file_path(),
+        }
 
     @staticmethod
-    def unpickle(bs: bytes) -> NamedTemporaryUploadedFile:
-        data = pickle.loads(bs)
+    def unpickle(data: dict) -> NamedTemporaryUploadedFile:
         return NamedTemporaryUploadedFile(
             name=data["name"],
             size=data["size"],
@@ -204,40 +202,33 @@ class PickleNamedTemporaryUploadedFile(Pickler):
 @register_pickler(BlockNode, b"BlockNode")
 class PickleBlockNode(Pickler):
     @staticmethod
-    def pickle(obj: Origin) -> bytes | None:
+    def pickle(obj: BlockNode) -> dict | None:
         origin = getattr(obj, "origin", None)
-        if isinstance(origin, InlineOrigin) and hasattr(obj, "_path_key"):
-            return pickle.dumps(
-                {
-                    "component": origin.component,
-                    "block_path_key": obj._path_key,
-                }
-            )
-        elif hasattr(obj, "_path_key"):
-            return pickle.dumps(
-                {
-                    "loader_module": origin.loader.__class__.__module__,
-                    "loader_name": origin.loader.__class__.__name__,
-                    "template_name": origin.template_name,
-                    "block_path_key": obj._path_key,
-                }
-            )
-        return None
+        data = {"block_path_key": getattr(obj, "_path_key", None)}
+        if isinstance(origin, InlineOrigin):
+            data["component"] = origin.component
+        else:
+            data["template_name"] = getattr(origin, "template_name", None)
+        return data
 
     @staticmethod
-    def unpickle(bs: bytes) -> Origin:
-        data = pickle.loads(bs)
-        if "loader_name" in data:
-            loader = engines["django"].engine.find_template_loader(
-                f"{data['loader_module']}.{data['loader_name']}"
-            )
-            template = loader.get_template(data["template_name"])
-            block = template.blocks_by_key[data["block_path_key"]]
-            return block
-        elif "component" in data:
-            return data["component"]._template.blocks_by_key[data["block_path_key"]]
+    def unpickle(data: dict) -> BlockNode:
+        if "component" in data:
+            template = data["component"]._template
+        elif data["template_name"]:
+            template = engines["django"].engine.get_template(data["template_name"])
         else:
-            raise TypeError("Unpicked data for template block incorrect.")
+            raise StateException(
+                "Slot content comes from a template without a name, so it cannot be "
+                "restored. Load the template from a file instead of a string."
+            )
+        try:
+            return template.blocks_by_key[data["block_path_key"]]
+        except KeyError:
+            raise StateException(
+                f"Block '{data['block_path_key']}' not found in template "
+                f"'{template.name}'. The template may have changed, reload the page."
+            )
 
 
 skip_check = {
@@ -267,7 +258,7 @@ class StatePickler(pickle.Pickler):
     be pickled using standard pickle mechanisms.
     """
 
-    def persistent_id(self, obj) -> bytes | None:
+    def persistent_id(self, obj) -> tuple[bytes, Any] | None:
         """Generate a persistent ID for objects requiring custom serialization.
 
         This method is called by the pickle module for each object during serialization.
@@ -276,29 +267,20 @@ class StatePickler(pickle.Pickler):
 
         The method performs the following steps:
         1. Skips basic types that can be pickled normally
-        2. Handles Django Origin objects by removing unpickleable loader references
-        3. Resolves lazy objects before pickling
-        4. Finds and applies appropriate custom picklers for registered types
+        2. Resolves lazy objects before pickling
+        3. Finds and applies appropriate custom picklers for registered types
 
         Args:
             obj: The object to be pickled. Can be any Python object.
 
         Returns:
-            bytes | None: A persistent ID in the format b"prefix:pickled_data" if a custom
+            tuple[bytes, Any] | None: A persistent ID in the format (prefix, data) if a custom
                 pickler is found and successfully serializes the object, None otherwise.
+                The data is part of the same pickle stream, not a nested pickle.
                 When None is returned, the standard pickle mechanism is used.
         """
         if type(obj) in skip_check:
             return None
-
-        # Template loaders are not pickleable, they are set as the 'loader' property
-        # on block.origin which is an Origin obj. We set `obj.loader = None` to
-        # stop it from erroring.
-        # This will make error messages about templates a little less helpful, however
-        # we have already rendered the template once and so it's not likely we will get
-        # an exception.
-        if isinstance(obj, Origin):
-            obj.loader = None
 
         # for LazyObjects, resolve them before pickling
         obj = resolve_lazy_object(obj)
@@ -311,9 +293,9 @@ class StatePickler(pickle.Pickler):
                 if isinstance(obj, obj_type):
                     pickler = pickler_option
         if pickler:
-            pickled = pickler.pickle(obj)
-            if pickled is not None:
-                return b":".join([pickler.prefix, pickled])
+            data = pickler.pickle(obj)
+            if data is not None:
+                return pickler.prefix, data
 
         return None
 
@@ -324,19 +306,25 @@ class StatePickler(pickle.Pickler):
             # Force-evaluate the lazy object by calling str() on it.
             # This covers gettext_lazy and other lazy string wrappers.
             return str, (str(obj),)
+        if isinstance(obj, ZoneInfo):
+            # ZoneInfo pickles itself using `getattr`, which must never be unpickled.
+            return ZoneInfo, (obj.key,)
         return NotImplemented
 
 
 class StateUnpickler(pickle.Unpickler):
     """
-    Secure unpickler that only allows known safe types to be unpickled.
+    Restricted unpickler that only allows known types to be unpickled.
 
-    This prevents arbitrary code execution via malicious pickle payloads,
-    even if an attacker manages to forge an encrypted state token.
+    This is defence in depth: state tokens are encrypted and signed, but if the
+    SECRET_KEY leaks, a forged token must not be able to import modules or to call
+    anything outside the safe list. It can still contain any forged state.
     """
 
-    # Whitelist of safe builtin types that can be unpickled
-    SAFE_BUILTINS = {
+    # Explicitly allowed globals per module. Only add functions here that are harmless
+    # when called with arbitrary arguments, e.g. never `getattr`, `type` or anything
+    # that imports.
+    SAFE_GLOBALS = {
         "builtins": {
             "list",
             "dict",
@@ -351,124 +339,101 @@ class StateUnpickler(pickle.Unpickler):
             "bytearray",
             "complex",
             "range",
-            "type",
-            "NoneType",
             "Ellipsis",
-            "NotImplementedType",
+            "NotImplemented",
             "slice",
             "object",
             "iter",
         },
-    }
-
-    # Whitelist of safe module.class combinations
-    # - If a module maps to a set of class names, only those classes are allowed
-    # - If a module maps to an empty set, ALL classes from that module (and submodules) are allowed
-    SAFE_MODULES = {
         "datetime": {"datetime", "date", "time", "timedelta", "timezone"},
+        "zoneinfo": {"ZoneInfo"},
         "decimal": {"Decimal"},
         "collections": {"OrderedDict", "defaultdict", "Counter", "deque"},
-        "pathlib": {"PurePath", "PosixPath", "WindowsPath"},
+        "pathlib": {"PurePath", "PurePosixPath", "PosixPath", "WindowsPath"},
+        # Python 3.13 only
+        "pathlib._local": {"PurePath", "PurePosixPath", "PosixPath", "WindowsPath"},
         "uuid": {"UUID"},
-        "django.utils.safestring": {"SafeString", "SafeData", "SafeText"},
-        "django.template": (),
-        "tetra.templates": (),
         "itertools": {"islice", "chain", "cycle", "repeat", "count"},
+        "django.utils.safestring": {"SafeString", "SafeData"},
+        # Internals of a QuerySet's query. Don't allow `RawQuery` here: it executes any
+        # SQL statement as soon as it is iterated.
+        "django.db.models.sql.query": {"Query"},
+        "django.db.models.sql.where": {
+            "WhereNode",
+            "NothingNode",
+            "ExtraWhere",
+            "SubqueryConstraint",
+        },
+        "django.db.models.sql.datastructures": {"BaseTable", "Join"},
+        "django.db.models.query_utils": {"Q", "FilteredRelation"},
+        "django.db.models.expressions": {"F", "OuterRef", "ResolvedOuterRef"},
+        "django.db.models.fields": {"_load_field", "_empty", "NOT_PROVIDED"},
+        "django.db.models.fields.reverse_related": {
+            "ForeignObjectRel",
+            "ManyToOneRel",
+            "OneToOneRel",
+            "ManyToManyRel",
+        },
+        "django.db.models.deletion": {
+            "CASCADE",
+            "PROTECT",
+            "RESTRICT",
+            "SET_NULL",
+            "SET_DEFAULT",
+            "DO_NOTHING",
+        },
+        "django.core.validators": {
+            "MaxLengthValidator",
+            "MinLengthValidator",
+            "MaxValueValidator",
+            "MinValueValidator",
+            "DecimalValidator",
+        },
     }
 
-    def find_class(self, module: str, name: str) -> type:
-        """Override find_class to only allow whitelisted types."""
+    def find_class(self, module: str, name: str) -> Any:
+        """Return the requested global if it is allowed, raise StateException if not.
 
-        # Check if this is a registered custom pickler (highest priority)
-        # Custom picklers handle Model, QuerySet, etc. with prefix-based identification
-        if name in picklers_by_prefix:
-            return picklers_by_prefix[name]
+        Apart from the modules in SAFE_GLOBALS, nothing is ever imported here, as
+        importing a module already executes its code.
+        """
+        if name in self.SAFE_GLOBALS.get(module, ()):
+            return getattr(import_module(module), name)
 
-        # Check builtins whitelist
-        if module == "builtins" or module == "__builtin__":
-            if name in self.SAFE_BUILTINS.get("builtins", set()):
-                return getattr(__builtins__, name, None) or getattr(
-                    __import__("builtins"), name
-                )
-            raise StateException(f"Unpickling blocked: unsafe builtin '{name}'")
-
-        # Check module whitelist
-        # First check for exact module match
-        if module in self.SAFE_MODULES:
-            allowed_classes = self.SAFE_MODULES[module]
-            # Empty set means all classes from this module are allowed
-            if not allowed_classes or name in allowed_classes:
-                try:
-                    mod = __import__(module, fromlist=[name])
-                    return getattr(mod, name)
-                except (ImportError, AttributeError):
-                    pass
-            if allowed_classes:  # Only raise if it's a specific whitelist
-                raise StateException(
-                    f"Unpickling blocked: '{module}.{name}' not in safe list"
-                )
-
-        # Check for module prefix matches (e.g., "django.template" matches "django.template.loader_tags")
-        for safe_module, allowed_classes in self.SAFE_MODULES.items():
-            if not allowed_classes and module.startswith(safe_module + "."):
-                # Empty set means all classes from this module tree are allowed
-                try:
-                    mod = __import__(module, fromlist=[name])
-                    return getattr(mod, name)
-                except (ImportError, AttributeError):
-                    pass
-
-        # Allow types module for basic types
-        if module == "types":
-            safe_types = {"NoneType", "FunctionType", "MethodType", "CodeType"}
-            if name in safe_types:
-                mod = __import__("types")
-                return getattr(mod, name)
-            raise StateException(f"Unpickling blocked: unsafe type '{name}'")
-
-        # Allow Tetra component classes - they must be BasicComponent subclasses
         try:
-            mod = __import__(module, fromlist=[name])
-            cls = getattr(mod, name)
-            # Verify it's a component class
-            from .components import BasicComponent
+            # nested classes have dotted names, e.g. "MyModel.Status"
+            cls = reduce(getattr, name.split("."), sys.modules[module])
+        except (KeyError, AttributeError):
+            cls = None
 
-            if isinstance(cls, type) and issubclass(cls, BasicComponent):
-                return cls
-        except (ImportError, AttributeError):
-            pass
+        # Only accept classes at the place where they are defined, not where they
+        # happen to be imported.
+        if (
+            isinstance(cls, type)
+            and cls.__module__ == module
+            and cls.__qualname__ == name
+            and self._is_safe_class(cls)
+        ):
+            return cls
 
-        # Allow Django models (they are handled by custom picklers, but also allow
-        # direct class references for component attributes that reference models)
-        if module.endswith(".models") or ".models." in module:
-            try:
-                mod = __import__(module, fromlist=[name])
-                cls = getattr(mod, name)
-                if isinstance(cls, type) and issubclass(cls, Model):
-                    return cls
-            except (ImportError, AttributeError):
-                pass
-
-        # Allow Django forms
-        if module == "django.forms" or module.startswith("django.forms."):
-            try:
-                mod = __import__(module, fromlist=[name])
-                return getattr(mod, name)
-            except (ImportError, AttributeError):
-                pass
-
-        # Block everything else
         raise StateException(
             f"Unpickling blocked: '{module}.{name}' is not in the allowed list. "
             f"If you need to serialize this type, register a custom pickler."
         )
 
-    def persistent_load(self, persistent_id: bytes | None) -> Any | None:
+    def _is_safe_class(self, cls: type) -> bool:
+        from .components import BasicComponent
+
+        return issubclass(
+            cls, (BasicComponent, Model, Field, BaseExpression, Lookup, Enum)
+        )
+
+    def persistent_load(self, persistent_id: tuple[bytes, Any] | None) -> Any | None:
         """Handle custom persistent IDs from registered picklers."""
         if not persistent_id:
             return None
         try:
-            prefix, data = persistent_id.split(b":", 1)
+            prefix, data = persistent_id
             if prefix in picklers_by_prefix:
                 pickler = picklers_by_prefix[prefix]
                 return pickler.unpickle(data)

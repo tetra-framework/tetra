@@ -58,35 +58,32 @@ def monkey_patch_template():
         Template.compile_nodelist = new_template_compile_nodelist
 
 
-def annotate_nodelist(template, nodelist, path, memo=None):
+def annotate_nodelist(template, nodelist, path, counter=None):
+    """Give each block a `_path_key` that is unique within the template.
+
+    The key is used to find the block again when a component's state is resumed.
+    `counter` is shared by the whole template, so that equal blocks or components in
+    sibling nodes, e.g. in two `{% if %}` branches, get different keys.
+    """
     from .templatetags.tetra import ComponentNode
 
-    if memo is None:
-        memo = set()
+    if counter is None:
+        counter = defaultdict(int)
 
-    # Recursively annotate nodes, blocks, and component subtrees
-    if nodelist and id(nodelist) not in memo:
-        memo.add(id(nodelist))
-        node_type_counter = defaultdict(int)
-        for node in nodelist:
+    for node in nodelist or ():
+        if isinstance(node, (BlockNode, ComponentNode)):
             if isinstance(node, BlockNode):
-                node_key = f"block:{node.name}:{node_type_counter['block:'+node.name]}"
+                node_name = f"block:{node.name}"
+            else:
+                node_name = f"comp:{node.component_name}"
+            node_path = "/".join([*path, node_name])
+            node_key = f"{node_name}:{counter[node_path]}"
+            counter[node_path] += 1
+            if isinstance(node, BlockNode):
                 node._path_key = "/".join([*path, node_key])
                 template.blocks_by_key[node._path_key] = node
-                annotate_nodelist(template, node.nodelist, [*path, node_key], memo)
-                node_type_counter["block:" + node.name] += 1
-            elif isinstance(node, ComponentNode):
-                node_key = f"comp:{node.component_name}:{node_type_counter['comp:'+node.component_name]}"
-                annotate_nodelist(template, node.nodelist, [*path, node_key], memo)
-                node_type_counter["comp:" + node.component_name] += 1
-            elif hasattr(node, "nodelist"):
-                annotate_nodelist(template, node.nodelist, path, memo)
-            elif hasattr(node, "branches"):
-                # Handle nodes like IfNode that have multiple branches
-                for branch in node.branches:
-                    annotate_nodelist(template, branch[1], path, memo)
-            elif hasattr(node, "nodelist_true"):
-                # Handle IfNode in older Django versions or other nodes with nodelist_true/false
-                annotate_nodelist(template, node.nodelist_true, path, memo)
-                if hasattr(node, "nodelist_false"):
-                    annotate_nodelist(template, node.nodelist_false, path, memo)
+            annotate_nodelist(template, node.nodelist, [*path, node_key], counter)
+        else:
+            # some nodes have a nodelist without declaring it in child_nodelists
+            for attr in {"nodelist": None, **dict.fromkeys(node.child_nodelists)}:
+                annotate_nodelist(template, getattr(node, attr, None), path, counter)

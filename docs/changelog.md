@@ -12,6 +12,20 @@ title: Changelog
     implementing some additional functionality.
     After v1.0 we will move to using [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Security
+- Harden state unpickling: with a leaked `SECRET_KEY`, a forged state token could run arbitrary code. The safe list now also covers the data of custom picklers, contains only explicitly allowed types, and unpickling never imports modules.
+- Thanks to kta1kri for responsibly reporting this issue.
+
+### Changed
+- **Breaking:** Django forms, fields, widgets and form errors can't be kept in the component state any more.
+- Custom picklers should return plain data instead of `pickle.dumps()`, see [Custom Type Serialization](state-security.md#custom-type-serialization).
+- State tokens of older versions are rejected, open pages must be reloaded after the upgrade.
+
+### Fixed
+- Resume slots of components within `{% for %}` loops reliably, and don't mix up slots of equal components in sibling `{% if %}`/`{% with %}` blocks.
+- Allow `Path` (Python 3.13), enums and `ZoneInfo` datetimes in the component state.
+
 ## [0.10.2] – 2026-12-16
 ### Security
 - Require patched minimum versions: `cryptography>=50.0.0`, `django>=5.2.20`.
