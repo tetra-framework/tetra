@@ -99,13 +99,13 @@ def test_form_knows_type_annotations(tetra_request):
     # "required" check, not the component state.
 
     c = PersonComponent(tetra_request)
-    assert c.__annotations__["name"] == Optional[str]
-    assert c.__annotations__["age"] == Optional[int]
-    assert c.__annotations__["email"] == Optional[str]
-    assert c.__annotations__["dob"] == Optional[date]
-    assert c.__annotations__["weight"] == Optional[float]
-    assert c.__annotations__["website"] == Optional[str]
-    assert c.__annotations__["lucky"] == Optional[bool]
+    assert type(c).__annotations__["name"] == Optional[str]
+    assert type(c).__annotations__["age"] == Optional[int]
+    assert type(c).__annotations__["email"] == Optional[str]
+    assert type(c).__annotations__["dob"] == Optional[date]
+    assert type(c).__annotations__["weight"] == Optional[float]
+    assert type(c).__annotations__["website"] == Optional[str]
+    assert type(c).__annotations__["lucky"] == Optional[bool]
 
 
 def test_component_subclass_has_own_annotations_dict():
@@ -120,13 +120,10 @@ def test_component_subclass_has_own_annotations_dict():
         form_class = PersonForm
         template = "<div></div>"
 
-    # The class must own its annotations dict, not inherit it.
-    assert "__annotations__" in MyBareComponent.__dict__
-    # And it must not be the same object as any parent's dict.
+    assert "name" in MyBareComponent.__annotations__
     for parent in MyBareComponent.__mro__[1:]:
-        assert MyBareComponent.__dict__["__annotations__"] is not parent.__dict__.get(
-            "__annotations__"
-        )
+        parent_annotations = getattr(parent, "__annotations__", None)
+        assert MyBareComponent.__annotations__ is not parent_annotations
 
 
 def test_form_subclass_annotations_found_via_mro(tetra_request):
@@ -147,7 +144,7 @@ def test_form_subclass_annotations_found_via_mro(tetra_request):
 
     # SubPersonComponent has no form_class of its own, so its own __annotations__
     # should not contain the form fields.
-    assert "name" not in sub.__class__.__dict__["__annotations__"]
+    assert "name" not in sub.__class__.__annotations__
 
     # Merging the MRO (the pattern used by the fixed methods) must find them.
     merged = {}

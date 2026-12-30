@@ -1244,11 +1244,6 @@ class Component(BasicComponent):
     key = public(None)
 
     def __init_subclass__(cls, **kwargs):
-        # Ensure every subclass has its own __annotations__ dict so that direct
-        # access to cls.__annotations__ returns only that class's own annotations
-        # rather than inheriting a parent's dict through the MRO.
-        if "__annotations__" not in cls.__dict__:
-            cls.__annotations__ = {}
         # Capture whether _name/_library were set *explicitly* in this class body
         # before super() may modify them (BasicComponent sets _name in its hook).
         body_had_name = "_name" in cls.__dict__
@@ -2121,9 +2116,6 @@ class FormComponent(Component):
     def __init_subclass__(cls, **kwargs):
         """Add a public component attribute for every field in ``form_class``."""
         form_class = cls.__dict__.get("form_class", None)
-        # Ensure the class has its own __annotations__ dict (not inherited).
-        if "__annotations__" not in cls.__dict__:
-            cls.__annotations__ = {}
         if form_class:
             for field_name, field in form_class.base_fields.items():
                 initial = field.initial
@@ -2383,9 +2375,6 @@ class ModelFormComponent(FormComponent):
 
     def __init_subclass__(cls, **kwargs):
         """Validate or auto-create ``form_class`` from ``model``/``fields``."""
-        # Ensure the class has its own __annotations__ dict (not inherited).
-        if "__annotations__" not in cls.__dict__:
-            cls.__annotations__ = {}
         if "__abstract__" not in cls.__dict__:
             model = cls.__dict__.get("model", None)
             abstract = cls.__dict__.get("__abstract__", False)
