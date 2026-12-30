@@ -292,7 +292,7 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
     async def _handle_unsubscribe(self, data: dict[str, str]) -> None:
         group_name = data.get("group")
 
-        if group_name in self.subscribed_groups:
+        if isinstance(group_name, str) and group_name in self.subscribed_groups:
             await self.channel_layer.group_discard(group_name, self.channel_name)
             self.subscribed_groups.remove(group_name)
             await self._send_unified_message(
@@ -314,8 +314,8 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
         each component method call already keeps the server in sync. However, this
         allows the server to be aware of navigation events in real-time.
         """
-        payload = data.get("payload", {})
-        path = payload.get("path")
+        payload = data.get("payload")
+        path = payload.get("path") if isinstance(payload, dict) else None
 
         if not path:
             logger.warning("Navigation event received without path")

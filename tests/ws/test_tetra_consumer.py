@@ -554,3 +554,18 @@ async def test_log_has_no_session_key_and_no_forged_lines(
         assert session_key not in message
         assert "\n" not in message
         assert len(message) < 300
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        {"type": "unsubscribe", "group": ["a"]},
+        {"type": "unsubscribe", "group": {"a": "b"}},
+        {"type": "navigation", "payload": ["a"]},
+        {"type": "navigation", "payload": None},
+    ],
+)
+async def test_malformed_message_keeps_the_connection(tetra_ws_communicator, message):
+    await tetra_ws_communicator.send_json_to(message)
+    await tetra_ws_communicator.send_json_to({"type": "ping"})
+    assert (await tetra_ws_communicator.receive_json_from())["type"] == "pong"

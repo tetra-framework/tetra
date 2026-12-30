@@ -1,7 +1,7 @@
 
 const Tetra = {
   ws: null,
-  pendingSubscriptions: new Map(), // Store subscriptions until WS is ready
+  subscriptions: new Map(), // Subscribe messages by group, sent on every (re)connect
   offlineCallQueue: [], // Queue for method calls made while offline
   queueRetryTimer: null, // Timer for periodic queue retry attempts
 
@@ -250,11 +250,10 @@ const Tetra = {
         Tetra.debug('Tetra WebSocket connected');
         this.updateOnlineStatus();
         document.dispatchEvent(new CustomEvent('tetra:websocket-connected'));
-        // Process any pending subscriptions
-        this.pendingSubscriptions.forEach((data, componentId) => {
-          this.ws.send(JSON.stringify(data));
+        // The server forgets all subscriptions when the connection is lost
+        this.subscriptions.forEach((message) => {
+          this.ws.send(JSON.stringify(message));
         });
-        this.pendingSubscriptions.clear();
         // Process offline call queue
         this.processOfflineCallQueue();
       };
@@ -990,10 +989,8 @@ const Tetra = {
     if (this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify(message));
     } else {
-      // Store subscription messages until connection is ready
-      if (message.type === 'subscribe' && message.component_id) {
-        this.pendingSubscriptions.set(message.component_id, message);
-      }
+      // All subscriptions are sent when the connection is ready, see onopen
+      if (message.type === 'subscribe' || message.type === 'unsubscribe') return;
       // Queue other messages
       this.ws.addEventListener('open', () => {
         this.ws.send(JSON.stringify(message));
@@ -1352,13 +1349,15 @@ const Tetra = {
           store[topic].push(this.component_id);
 
           if (isFirst) {
-            Tetra.sendWebSocketMessage({
+            const message = {
               type: 'subscribe',
               group: topic,
               token: token,
               component_id: this.component_id,
               component_class: this.componentName,
-            });
+            };
+            Tetra.subscriptions.set(topic, message);
+            Tetra.sendWebSocketMessage(message);
           }
         }
       },
@@ -1393,6 +1392,7 @@ const Tetra = {
 
             if (isLast && !isParentMorphing) {
               delete store[topic];
+              Tetra.subscriptions.delete(topic);
               Tetra.sendWebSocketMessage({
                 type: 'unsubscribe',
                 group: topic,
