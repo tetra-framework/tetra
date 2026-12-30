@@ -78,6 +78,10 @@ class ReactiveComponent(Component):
 
     @public(update=False)
     def remove_component(self):
+        """Removes this component in all tabs of the current session.
+
+        Clients can call this method, so it must not reach other sessions.
+        """
         async_to_sync(ComponentDispatcher.component_removed)(
-            self.get_subscription(), self.component_id
+            f"session.{self.request.session.session_key}", self.component_id
         )
