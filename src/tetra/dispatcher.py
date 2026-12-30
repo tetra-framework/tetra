@@ -141,6 +141,19 @@ class ComponentDispatcher:
         )
 
     @staticmethod
+    async def session_closed(session_key: str) -> None:
+        """
+        Close all WebSocket connections of a session.
+
+        Args:
+            session_key: Key of the session that is no longer valid
+        """
+        channel_layer = get_channel_layer()
+        await channel_layer.group_send(
+            f"session.{session_key}", {"type": "session.closed"}
+        )
+
+    @staticmethod
     async def subscription_response(
         group: str,
         status: Literal["subscribed", "unsubscribed", "resubscribed", "error"],

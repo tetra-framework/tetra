@@ -93,6 +93,12 @@ When a client connects, it is auto-subscribed to:
 
 
 
+### Logout and revoked logins
+When a user logs out, Tetra closes all WebSocket connections of this session at once. For all other changes (password
+changed, user deactivated or deleted, session deleted), Tetra checks the login of an open connection before it delivers
+a message, at most once per 60 seconds, and closes the connection if the login is no longer valid. The check uses the
+Django session, so users that a custom ASGI middleware authenticates without a session login are disconnected as well.
+
 ### Subscriptions
 Define the channel a component should listen to by setting the `subscription` attribute or overriding `get_subscription()`:
 

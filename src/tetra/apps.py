@@ -29,6 +29,7 @@ class TetraConfig(AppConfig):
         from .component_register import find_component_libraries
         from tetra import checks  # noqa
         from .library import Library
+        from .utils import check_websocket_support
         from .components.default.redirect import Redirect
         from .components.default.link import Link
         from .components.default.router import Router
@@ -47,6 +48,15 @@ class TetraConfig(AppConfig):
         #
         # default_lib.register(Link)
         # default_lib.register(Redirect)
+
+        if check_websocket_support():
+            from django.contrib.auth.signals import user_logged_out
+            from .signals import close_session_connections
+
+            user_logged_out.connect(
+                close_session_connections,
+                dispatch_uid="tetra_close_session_connections",
+            )
 
         find_component_libraries()
         autoreload_started.connect(watch_extra_files)

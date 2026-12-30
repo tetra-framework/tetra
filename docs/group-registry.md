@@ -34,11 +34,13 @@ class PatientDetail(ReactiveComponent):
 Don't build the group name from a [public attribute](components.md#public-attributes) without checking its value in
 `get_subscription()`: clients can change public attributes, and would get a token for any group they like.
 
-Tokens have no expiry date, and an existing subscription stays active until the client unsubscribes or disconnects.
+Tokens have no expiry date, and an existing subscription stays active until the client unsubscribes or disconnects, or
+until the [login is revoked](reactive-components.md#logout-and-revoked-logins).
 
 !!! warning "Reload the page after login or logout"
-    A login or logout changes the session and the user. If the page is not reloaded, the open WebSocket connection still
-    uses the old ones, and rejects the tokens of all components that are rendered afterwards.
+    A login or logout changes the session and the user. A logout closes the open WebSocket connection. After a login, it
+    still uses the old session and user until the page is reloaded, and rejects the tokens of all components that are
+    rendered afterwards.
 
 #### Automatic Registration
 

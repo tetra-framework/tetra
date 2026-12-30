@@ -1,6 +1,8 @@
 import logging
 
+from time import monotonic
 from typing import Set
+from channels.auth import get_user
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import AnonymousUser, AbstractUser
 from channels.generic.websocket import AsyncJsonWebsocketConsumer
@@ -10,6 +12,9 @@ from tetra.exceptions import ProtocolError
 from .registry import channels_group_registry, verify_subscription_token
 
 logger = logging.getLogger(__name__)
+
+# Seconds until the login of an open connection is checked again.
+LOGIN_CHECK_INTERVAL = 60
 
 
 def _shorten(value) -> str:
@@ -39,6 +44,7 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
         self.user: AbstractUser | None = None
         self.session: SessionStore | None = None
         self.component_id: str | None = None
+        self.login_checked_at: float = 0
         self.subscribed_groups: Set[str] = set()
         user_model = get_user_model()
         self.user_prefix = f"{user_model._meta.app_label}.{user_model._meta.model_name}"
@@ -63,6 +69,7 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
 
         # subscribe client to user-specific group if authenticated
         self.user = self.scope.get("user", AnonymousUser())
+        self.login_checked_at = monotonic()
         if self.user.is_authenticated:
             user_group = f"{self.user_prefix}.{self.user.id}"
             await self.channel_layer.group_add(user_group, self.channel_name)
@@ -120,10 +127,37 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
                 _shorten(message_type),
             )
 
+    async def _check_login(self) -> None:
+        """Closes the connection if the login it was opened with is no longer valid.
+
+        This must be called before a message is delivered. The login is only checked
+        again after LOGIN_CHECK_INTERVAL.
+        """
+        if (
+            not self.user.is_authenticated
+            or monotonic() - self.login_checked_at < LOGIN_CHECK_INTERVAL
+        ):
+            return
+        # self.session caches its data, so load the session again.
+        session = self.session.__class__(self.session.session_key)
+        user = await get_user({"session": session})
+        if user.pk != self.user.pk or not user.is_active:
+            await self._close_and_stop()
+        self.login_checked_at = monotonic()
+
+    async def _close_and_stop(self) -> None:
+        """Closes the connection from the server side, without waiting for the client.
+
+        This raises StopConsumer, so messages that are still queued are not delivered.
+        """
+        await self.close()
+        await self.websocket_disconnect({"code": 1000})
+
     async def _send_unified_message(
         self, message_type: str, payload: dict, metadata: dict | None = None
     ) -> None:
         """Send a message using the unified Tetra protocol."""
+        await self._check_login()
         await self.send_json(
             {
                 "protocol": "tetra-1.0",
@@ -299,6 +333,7 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
         """Handle confirmation of subscription from channel layer"""
         # The event should already be in tetra-1.0 protocol format
         if event.get("protocol") == "tetra-1.0":
+            await self._check_login()
             await self.send_json(event)
         else:
             # Fallback: wrap in protocol format if needed for backwards compatibility
@@ -310,6 +345,10 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
                     "message": event.get("message", ""),
                 },
             )
+
+    async def session_closed(self, event) -> None:
+        """Close the connection, because its session was logged out."""
+        await self._close_and_stop()
 
     async def component_data_changed(self, event) -> None:
         """Handle component data update
