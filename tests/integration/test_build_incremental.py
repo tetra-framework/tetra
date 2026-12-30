@@ -106,6 +106,16 @@ def test_incremental_build(tmp_path, current_app):
         lib.build()
         mock_run.assert_not_called()
 
+    # Build after a Tetra update - the generated JS may differ, so it must run again
+    with (
+        patch("tetra.__version__", "0.0.0"),
+        patch("tetra.library.subprocess.run") as mock_run,
+    ):
+        mock_run.return_value.returncode = 0
+        mock_run.side_effect = side_effect
+        lib.build()
+        assert mock_run.called
+
     # Modify source file
     time.sleep(0.1)  # ensure mtime change
     # Update MyComponent.script to match new file content

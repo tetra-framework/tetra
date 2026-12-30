@@ -12,6 +12,10 @@ title: Changelog
     implementing some additional functionality.
     After v1.0 we will move to using [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Fixed
+- Rebuild component JS/CSS after a Tetra update: `tetrabuild` and `runserver` kept assets built by an older version, which could break component calls.
+
 ## [0.10.3] – 2026-12-30
 ### Security
 - Harden state unpickling: with a leaked `SECRET_KEY`, a forged state token could run arbitrary code. The safe list now also covers the data of custom picklers, contains only explicitly allowed types, and unpickling never imports modules.

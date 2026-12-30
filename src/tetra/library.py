@@ -10,6 +10,7 @@ from typing import Self
 from django.apps import AppConfig, apps
 from django.templatetags.static import static
 
+import tetra
 from .conf import get_setting, get_esbuild_path
 from .components.base import BasicComponent, Component
 from .exceptions import LibraryError
@@ -199,8 +200,9 @@ class Library:
         )
         meta_path = os.path.join(library_cache_path, "build_meta.json")
 
-        # Get current state of source files
-        current_state = {}
+        # Get current state of source files. The generated JS depends on the Tetra version
+        # too, so an update must trigger a rebuild.
+        current_state = {"tetra_version": tetra.__version__}
         for component_name, component_cls in self.components.items():
             py_filename, _, _ = component_cls.get_source_location()
             if py_filename and os.path.exists(py_filename):
