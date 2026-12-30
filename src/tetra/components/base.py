@@ -1234,7 +1234,8 @@ class Component(BasicComponent):
     _load_kwargs: dict[str, Any] = {}
     _resumed_from_state_data: ComponentData
     # _temp_files is an internal dict to track which data attributes are files.
-    _temp_files: dict[str, UploadedFile] = {}
+    # It is created per instance, never share it as a class attribute.
+    _temp_files: dict[str, UploadedFile]
     key = public(None)
 
     def __init_subclass__(cls, **kwargs):
@@ -2208,15 +2209,13 @@ class FormComponent(Component):
                 field_names = [field_names]
             # Update errors based on provided field names or include all form errors
             if field_names is not None:
-                self.form_errors.update(
-                    {
-                        key: value
-                        for key, value in form_errors.items()
-                        if key in field_names
-                    }
-                )
-            else:
-                self.form_errors.update(form_errors)
+                form_errors = {
+                    key: value
+                    for key, value in form_errors.items()
+                    if key in field_names
+                }
+            # Don't update in place: the default dict is shared by all instances.
+            self.form_errors = self.form_errors | form_errors
         return self.form_errors
 
     def form_valid(self, form: BaseForm) -> None:
