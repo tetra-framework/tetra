@@ -207,8 +207,8 @@ Errors use a standardized structure within the unified protocol response. When `
   "id": "req-123",
   "success": false,
   "error": {
-    "code": "ValueError",
-    "message": "Invalid input provided"
+    "code": "ServerError",
+    "message": "The server could not process the request."
   },
   "metadata": {
     "messages": [],
@@ -217,8 +217,11 @@ Errors use a standardized structure within the unified protocol response. When `
 }
 ```
 
-- `code`: The exception class name or a specific error code.
+- `code`: `ServerError` if a public method raised an exception, or a specific error code like `StaleComponentState`.
 - `message`: A human-readable error message.
+
+If `settings.DEBUG` is `True`, `code` and `message` contain the class name and the text of the exception. In production,
+these details are only written to the server log, as they may contain sensitive data.
 
 The client-side driver emits a `tetra:method-error` CustomEvent when such a response is received, allowing for global or component-specific error handling.
 

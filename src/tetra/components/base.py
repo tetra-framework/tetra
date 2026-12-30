@@ -17,6 +17,7 @@ from functools import wraps
 from threading import local
 
 from django import forms
+from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured, ObjectDoesNotExist
 from django.core.files import File
 from django.core.files.uploadedfile import UploadedFile
@@ -1970,15 +1971,20 @@ class Component(BasicComponent):
                 )
         except Exception as e:
             logger.exception("Error calling public method %s", method_name)
+            if settings.DEBUG:
+                error = {"code": e.__class__.__name__, "message": str(e)}
+            else:
+                # Exception details may contain sensitive data, so they are only logged.
+                error = {
+                    "code": "ServerError",
+                    "message": "The server could not process the request.",
+                }
             return JsonResponse(
                 {
                     "protocol": "tetra-1.0",
                     "type": "call.response",
                     "success": False,
-                    "error": {
-                        "code": e.__class__.__name__,
-                        "message": str(e),
-                    },
+                    "error": error,
                 },
                 status=500,
             )

@@ -470,5 +470,7 @@ def test_unified_protocol_error_handling(rf):
         resp_data = json.loads(response.content)
         assert resp_data["protocol"] == "tetra-1.0"
         assert resp_data["success"] is False
-        assert resp_data["error"]["code"] == "ValueError"
-        assert resp_data["error"]["message"] == "Test error message"
+        assert resp_data["error"]["code"] == "ServerError"
+        assert resp_data["error"]["message"] == (
+            "The server could not process the request."
+        )
