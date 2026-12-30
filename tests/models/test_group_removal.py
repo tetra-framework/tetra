@@ -10,7 +10,7 @@ from tetra.registry import channels_group_registry
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_group_removal_multiple_components():
+async def test_group_removal_multiple_components(subscribe_message):
     """Test that removing a group correctly notifies clients subscribed to that group."""
     # Setup client
     session = SessionStore()
@@ -27,7 +27,7 @@ async def test_group_removal_multiple_components():
         channels_group_registry.register(group)
         # Subscribe multiple times (simulating multiple components in same group)
         # Note: server only cares about the group name, it doesn't know about individual components
-        await communicator.send_json_to({"type": "subscribe", "group": group})
+        await communicator.send_json_to(subscribe_message(communicator, group))
         await communicator.receive_json_from()
 
         # Trigger removal for the group

@@ -999,7 +999,7 @@ const Tetra = {
           // Handle dynamic subscriptions from template
           const group = this.$el.getAttribute('tetra-subscription');
           if (group) {
-            this._subscribe(group);
+            this._subscribe(group, this.$el.getAttribute('tetra-subscription-token'));
           }
         }
 
@@ -1315,7 +1315,7 @@ const Tetra = {
       },
 
       // Push notification methods
-      _subscribe(topic) {
+      _subscribe(topic, token) {
         if (!this.__subscribedGroups) {
           this.__subscribedGroups = new Set();
         }
@@ -1336,6 +1336,7 @@ const Tetra = {
             Tetra.sendWebSocketMessage({
               type: 'subscribe',
               group: topic,
+              token: token,
               component_id: this.component_id,
               component_class: this.componentName,
             });

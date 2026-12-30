@@ -11,7 +11,7 @@ from tetra.registry import channels_group_registry
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_rapid_deletions_sync():
+async def test_rapid_deletions_sync(subscribe_message):
     """Test that rapid deletion of multiple models correctly notifies other subscribed clients."""
     # Setup two clients
     session1 = SessionStore()
@@ -42,9 +42,9 @@ async def test_rapid_deletions_sync():
         for obj in objs:
             group = f"main.watchablemodel.{obj.pk}"
             channels_group_registry.register(group)
-            await communicator1.send_json_to({"type": "subscribe", "group": group})
+            await communicator1.send_json_to(subscribe_message(communicator1, group))
             await communicator1.receive_json_from()
-            await communicator2.send_json_to({"type": "subscribe", "group": group})
+            await communicator2.send_json_to(subscribe_message(communicator2, group))
             await communicator2.receive_json_from()
 
         # Simulate Client 1 deleting 10 items rapidly

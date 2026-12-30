@@ -135,13 +135,13 @@ async def test_auto_subscriptions(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_subscribe(tetra_ws_communicator):
+async def test_subscribe(tetra_ws_communicator, subscribe_message):
     """Verify that a client can successfully subscribe to an allowed channel group."""
     communicator = tetra_ws_communicator
     # Subscribe to a group
     group_name = "test-group"
     channels_group_registry.register(group_name)
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
 
     response = await communicator.receive_json_from()
     assert response["protocol"] == "tetra-1.0"
@@ -152,14 +152,14 @@ async def test_subscribe(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_subscribe_unsubscribe(tetra_ws_communicator):
+async def test_subscribe_unsubscribe(tetra_ws_communicator, subscribe_message):
     """Test manual subscription and unsubscription."""
     communicator = tetra_ws_communicator
     group_name = "test-group"
     channels_group_registry.register(group_name)
 
     # Subscribe
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
     response = await communicator.receive_json_from()
     assert response["protocol"] == "tetra-1.0"
     assert response["type"] == "subscription.response"
@@ -177,14 +177,14 @@ async def test_subscribe_unsubscribe(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_resubscribed(tetra_ws_communicator):
+async def test_resubscribed(tetra_ws_communicator, subscribe_message):
     """Test that a user can't subscribe to a group they're already subscribed to."""
     communicator = tetra_ws_communicator
     group_name = "test-group"
     channels_group_registry.register(group_name)
 
     # Subscribe
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
     response = await communicator.receive_json_from()
     assert response["protocol"] == "tetra-1.0"
     assert response["type"] == "subscription.response"
@@ -192,7 +192,7 @@ async def test_resubscribed(tetra_ws_communicator):
     assert response["payload"]["status"] == "subscribed"
 
     # Subscribe to same group again
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
     response = await communicator.receive_json_from()
     assert response["protocol"] == "tetra-1.0"
     assert response["type"] == "subscription.response"
@@ -202,7 +202,7 @@ async def test_resubscribed(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_component_update_data_handler(tetra_ws_communicator):
+async def test_component_update_data_handler(tetra_ws_communicator, subscribe_message):
     """Test the component_update_data event handler."""
     from tetra.components import subscription, Component, public
     from tetra.library import Library
@@ -228,7 +228,7 @@ async def test_component_update_data_handler(tetra_ws_communicator):
 
     communicator = tetra_ws_communicator
     # Subscribe to the group
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
     await communicator.receive_json_from()
 
     # Trigger component_update_data via dispatcher
@@ -246,14 +246,14 @@ async def test_component_update_data_handler(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_component_remove_handler(tetra_ws_communicator):
+async def test_component_remove_handler(tetra_ws_communicator, subscribe_message):
     """Test the component_remove event handler."""
     communicator = tetra_ws_communicator
 
     group_name = "remove-group"
     channels_group_registry.register(group_name)
     # Subscribe
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
     await communicator.receive_json_from()
 
     # Trigger component_remove via dispatcher
@@ -268,14 +268,16 @@ async def test_component_remove_handler(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_component_remove_with_target_group_handler(tetra_ws_communicator):
+async def test_component_remove_with_target_group_handler(
+    tetra_ws_communicator, subscribe_message
+):
     """Test the component remove event handler with target_group."""
     communicator = tetra_ws_communicator
 
     group_name = "remove-group"
     channels_group_registry.register(group_name)
     # Subscribe
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
     await communicator.receive_json_from()
 
     # Trigger component_remove via dispatcher with target_group
@@ -292,7 +294,7 @@ async def test_component_remove_with_target_group_handler(tetra_ws_communicator)
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_component_add_handler(tetra_ws_communicator):
+async def test_component_add_handler(tetra_ws_communicator, subscribe_message):
     """Test the component_add event handler."""
     communicator = tetra_ws_communicator
     component_id = "new-component-id-124"
@@ -300,7 +302,7 @@ async def test_component_add_handler(tetra_ws_communicator):
     channels_group_registry.register(group_name)
     target_group = "target-item-group"
     # Subscribe
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
     await communicator.receive_json_from()
 
     # Trigger component_add via dispatcher
@@ -318,14 +320,14 @@ async def test_component_add_handler(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_notify_handler(tetra_ws_communicator):
+async def test_notify_handler(tetra_ws_communicator, subscribe_message):
     """Test the notify event handler."""
     communicator = tetra_ws_communicator
 
     group_name = "notify-group"
     channels_group_registry.register(group_name)
     # Subscribe
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
     await communicator.receive_json_from()
 
     # Trigger notify via dispatcher
@@ -380,7 +382,9 @@ async def test_handle_subscribe_unauthorized_group(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_handle_subscribe_old_user_prefix_fails(tetra_ws_communicator):
+async def test_handle_subscribe_old_user_prefix_fails(
+    tetra_ws_communicator, subscribe_message
+):
     """Test that the old hardcoded 'user.' prefix is no longer treated as a user group (or at least doesn't pass the unauthorized check if it's not the real prefix)."""
     communicator = tetra_ws_communicator
 
@@ -390,7 +394,7 @@ async def test_handle_subscribe_old_user_prefix_fails(tetra_ws_communicator):
 
     group_name = "user.1"
     channels_group_registry.register(group_name)
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
 
     response = await communicator.receive_json_from()
     assert response["protocol"] == "tetra-1.0"
@@ -403,7 +407,9 @@ async def test_handle_subscribe_old_user_prefix_fails(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_handle_subscribe_user_subgroup_allowed(tetra_ws_communicator):
+async def test_handle_subscribe_user_subgroup_allowed(
+    tetra_ws_communicator, subscribe_message
+):
     """Test that a subgroup like auth.user.23.notifications is allowed."""
     communicator = tetra_ws_communicator
     from django.contrib.auth import get_user_model
@@ -413,7 +419,7 @@ async def test_handle_subscribe_user_subgroup_allowed(tetra_ws_communicator):
 
     group_name = f"{user_prefix}.{tetra_ws_communicator.scope['user'].id}.notifications"
     channels_group_registry.register(group_name)
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
 
     response = await communicator.receive_json_from()
     assert response["protocol"] == "tetra-1.0"
@@ -425,7 +431,7 @@ async def test_handle_subscribe_user_subgroup_allowed(tetra_ws_communicator):
 @pytest.mark.django_db
 @pytest.mark.asyncio
 async def test_handle_subscribe_user_subgroup_allowed_another_user(
-    tetra_ws_communicator,
+    tetra_ws_communicator, subscribe_message
 ):
     """Test that a subgroup of ANOTHER user is also allowed (as it's not the private group)."""
     communicator = tetra_ws_communicator
@@ -438,7 +444,7 @@ async def test_handle_subscribe_user_subgroup_allowed_another_user(
     other_user_id = tetra_ws_communicator.scope["user"].id + 1
     group_name = f"{user_prefix}.{other_user_id}.notifications"
     channels_group_registry.register(group_name)
-    await communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await communicator.send_json_to(subscribe_message(communicator, group_name))
 
     response = await communicator.receive_json_from()
     assert response["protocol"] == "tetra-1.0"

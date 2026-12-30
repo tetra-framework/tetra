@@ -12,7 +12,7 @@ from tetra.registry import channels_group_registry
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_rapid_signals_dispatch():
+async def test_rapid_signals_dispatch(subscribe_message):
     """Verify that multiple model signals are correctly dispatched as removal messages to the client."""
     # Setup client
     session = SessionStore()
@@ -37,7 +37,7 @@ async def test_rapid_signals_dispatch():
         for pk in pks:
             group = f"main.watchablemodel.{pk}"
             channels_group_registry.register(group)
-            await communicator.send_json_to({"type": "subscribe", "group": group})
+            await communicator.send_json_to(subscribe_message(communicator, group))
             await communicator.receive_json_from()
 
         # Delete all 10 in a loop

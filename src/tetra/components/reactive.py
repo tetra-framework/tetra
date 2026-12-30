@@ -1,9 +1,11 @@
 from asgiref.sync import async_to_sync
 from django.apps import apps
+from django.utils.html import escape
 
 from .base import Component, public
 from .subscription import registry
 from ..dispatcher import ComponentDispatcher
+from ..registry import create_subscription_token
 
 
 # Global flag to track if reactive components are registered
@@ -38,9 +40,22 @@ class ReactiveComponent(Component):
         # Add subscribe channel group as data attribute
         subscription = self.get_subscription()
         if subscription:
-            extra_tags["tetra-subscription"] = subscription
+            extra_tags["tetra-subscription"] = escape(subscription)
+            extra_tags["tetra-subscription-token"] = self._get_subscription_token(
+                subscription
+            )
 
         return extra_tags
+
+    def _get_subscription_token(self, subscription: str) -> str:
+        """Returns the token that allows the current client to subscribe to the group."""
+        # Get the user before the session key: this loads the session, which drops an
+        # invalid session key.
+        user_pk = self.request.user.pk
+        session = self.request.session
+        if not session.session_key:
+            session.create()
+        return create_subscription_token(session.session_key, user_pk, subscription)
 
     def _pre_load(self, *args, subscribe: str = "", **kwargs):
         """Handle subscription parameter before calling load().

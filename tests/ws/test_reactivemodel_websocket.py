@@ -16,14 +16,18 @@ from tetra.registry import channels_group_registry
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_reactivemodel_save_sends_websocket_update(tetra_ws_communicator):
+async def test_reactivemodel_save_sends_websocket_update(
+    tetra_ws_communicator, subscribe_message
+):
     """Test that saving a ReactiveModel sends update_data via WebSocket."""
     # Subscribe to the model's channel
     obj = WatchableModel.objects.create(name="Initial")
     group_name = f"main.watchablemodel.{obj.pk}"
     channels_group_registry.register(group_name)
 
-    await tetra_ws_communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await tetra_ws_communicator.send_json_to(
+        subscribe_message(tetra_ws_communicator, group_name)
+    )
     subscription_response = await tetra_ws_communicator.receive_json_from()
     assert subscription_response["payload"]["status"] == "subscribed"
 
@@ -44,14 +48,18 @@ async def test_reactivemodel_save_sends_websocket_update(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_reactivemodel_delete_sends_websocket_remove(tetra_ws_communicator):
+async def test_reactivemodel_delete_sends_websocket_remove(
+    tetra_ws_communicator, subscribe_message
+):
     """Test that deleting a ReactiveModel sends component_remove via WebSocket."""
     # Create and subscribe to model
     obj = WatchableModel.objects.create(name="To Delete")
     group_name = f"main.watchablemodel.{obj.pk}"
     channels_group_registry.register(group_name)
 
-    await tetra_ws_communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await tetra_ws_communicator.send_json_to(
+        subscribe_message(tetra_ws_communicator, group_name)
+    )
     subscription_response = await tetra_ws_communicator.receive_json_from()
     assert subscription_response["payload"]["status"] == "subscribed"
 
@@ -70,13 +78,17 @@ async def test_reactivemodel_delete_sends_websocket_remove(tetra_ws_communicator
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_reactivemodel_update_with_sender_id(tetra_ws_communicator):
+async def test_reactivemodel_update_with_sender_id(
+    tetra_ws_communicator, subscribe_message
+):
     """Test that ReactiveModel updates include sender_id for deduplication."""
     obj = WatchableModel.objects.create(name="Test")
     group_name = f"main.watchablemodel.{obj.pk}"
     channels_group_registry.register(group_name)
 
-    await tetra_ws_communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await tetra_ws_communicator.send_json_to(
+        subscribe_message(tetra_ws_communicator, group_name)
+    )
     await tetra_ws_communicator.receive_json_from()
 
     # Set a request_id to simulate a component method call
@@ -99,13 +111,17 @@ async def test_reactivemodel_update_with_sender_id(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_reactivemodel_delete_with_sender_id(tetra_ws_communicator):
+async def test_reactivemodel_delete_with_sender_id(
+    tetra_ws_communicator, subscribe_message
+):
     """Test that ReactiveModel deletion includes sender_id for deduplication."""
     obj = WatchableModel.objects.create(name="Test Delete")
     group_name = f"main.watchablemodel.{obj.pk}"
     channels_group_registry.register(group_name)
 
-    await tetra_ws_communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await tetra_ws_communicator.send_json_to(
+        subscribe_message(tetra_ws_communicator, group_name)
+    )
     await tetra_ws_communicator.receive_json_from()
 
     # Set a request_id to simulate a component method call
@@ -128,14 +144,16 @@ async def test_reactivemodel_delete_with_sender_id(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_multiple_models_same_channel(tetra_ws_communicator):
+async def test_multiple_models_same_channel(tetra_ws_communicator, subscribe_message):
     """Test that multiple subscribers to same model channel all receive updates."""
     obj = WatchableModel.objects.create(name="Shared")
     group_name = f"main.watchablemodel.{obj.pk}"
     channels_group_registry.register(group_name)
 
     # Subscribe to the model's channel
-    await tetra_ws_communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await tetra_ws_communicator.send_json_to(
+        subscribe_message(tetra_ws_communicator, group_name)
+    )
     await tetra_ws_communicator.receive_json_from()
 
     # Update model
@@ -152,14 +170,16 @@ async def test_multiple_models_same_channel(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_reactivemodel_filtered_fields(tetra_ws_communicator):
+async def test_reactivemodel_filtered_fields(tetra_ws_communicator, subscribe_message):
     """Test that only Tetra.fields are sent via WebSocket."""
     # WatchableModel has Tetra.fields = "__all__"
     obj = WatchableModel.objects.create(name="Field Test")
     group_name = f"main.watchablemodel.{obj.pk}"
     channels_group_registry.register(group_name)
 
-    await tetra_ws_communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await tetra_ws_communicator.send_json_to(
+        subscribe_message(tetra_ws_communicator, group_name)
+    )
     await tetra_ws_communicator.receive_json_from()
 
     obj.name = "Updated Fields"
@@ -180,7 +200,9 @@ async def test_reactivemodel_filtered_fields(tetra_ws_communicator):
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_reactivemodel_no_duplicate_on_same_request(tetra_ws_communicator):
+async def test_reactivemodel_no_duplicate_on_same_request(
+    tetra_ws_communicator, subscribe_message
+):
     """
     Test the deduplication scenario: when a component method triggers a model save,
     the client should receive the update via HTTP response but NOT process the
@@ -193,7 +215,9 @@ async def test_reactivemodel_no_duplicate_on_same_request(tetra_ws_communicator)
     group_name = f"main.watchablemodel.{obj.pk}"
     channels_group_registry.register(group_name)
 
-    await tetra_ws_communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await tetra_ws_communicator.send_json_to(
+        subscribe_message(tetra_ws_communicator, group_name)
+    )
     await tetra_ws_communicator.receive_json_from()
 
     # Simulate a component method call
@@ -222,7 +246,9 @@ async def test_reactivemodel_no_duplicate_on_same_request(tetra_ws_communicator)
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_component_remove_deduplication_scenario(tetra_ws_communicator):
+async def test_component_remove_deduplication_scenario(
+    tetra_ws_communicator, subscribe_message
+):
     """
     Test that component removal messages include sender_id for client-side deduplication.
 
@@ -235,7 +261,9 @@ async def test_component_remove_deduplication_scenario(tetra_ws_communicator):
     group_name = f"main.watchablemodel.{obj.pk}"
     channels_group_registry.register(group_name)
 
-    await tetra_ws_communicator.send_json_to({"type": "subscribe", "group": group_name})
+    await tetra_ws_communicator.send_json_to(
+        subscribe_message(tetra_ws_communicator, group_name)
+    )
     await tetra_ws_communicator.receive_json_from()
 
     # Simulate component method triggering delete
@@ -262,14 +290,14 @@ async def test_component_remove_deduplication_scenario(tetra_ws_communicator):
 @pytest.mark.django_db
 @pytest.mark.asyncio
 async def test_reactivemodel_creation_sends_created_to_collection(
-    tetra_ws_communicator,
+    tetra_ws_communicator, subscribe_message
 ):
     """Test that creating a ReactiveModel sends component.created to collection channel."""
     collection_group = "main.watchablemodel"
     channels_group_registry.register(collection_group)
 
     await tetra_ws_communicator.send_json_to(
-        {"type": "subscribe", "group": collection_group}
+        subscribe_message(tetra_ws_communicator, collection_group)
     )
     await tetra_ws_communicator.receive_json_from()
 
@@ -288,13 +316,15 @@ async def test_reactivemodel_creation_sends_created_to_collection(
 
 @pytest.mark.django_db
 @pytest.mark.asyncio
-async def test_reactivemodel_deletion_sends_remove_to_collection(tetra_ws_communicator):
+async def test_reactivemodel_deletion_sends_remove_to_collection(
+    tetra_ws_communicator, subscribe_message
+):
     """Test that deleting a ReactiveModel sends component.removed to collection channel with target_group."""
     collection_group = "main.watchablemodel"
     channels_group_registry.register(collection_group)
 
     await tetra_ws_communicator.send_json_to(
-        {"type": "subscribe", "group": collection_group}
+        subscribe_message(tetra_ws_communicator, collection_group)
     )
     await tetra_ws_communicator.receive_json_from()
 

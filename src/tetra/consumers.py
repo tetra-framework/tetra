@@ -7,7 +7,7 @@ from channels.generic.websocket import AsyncJsonWebsocketConsumer
 from django.contrib.sessions.backends.file import SessionStore
 
 from tetra.exceptions import ProtocolError
-from .registry import channels_group_registry
+from .registry import channels_group_registry, verify_subscription_token
 
 logger = logging.getLogger(__name__)
 
@@ -133,7 +133,7 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
     async def _handle_subscribe(self, data: dict[str, str]) -> None:
         """Handles subscription requests to named groups."""
         group_name = data.get("group", "")
-        if not group_name:
+        if not group_name or not isinstance(group_name, str):
             await self._send_unified_message(
                 "subscription.response",
                 {
@@ -208,6 +208,24 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
                     "group": group_name,
                     "status": "error",
                     "message": "Subscription group is not registered",
+                },
+            )
+            return
+
+        # The registry only knows which groups exist. The token proves that the server
+        # rendered a component with this group for this session and user.
+        if not verify_subscription_token(
+            data.get("token"), self.session.session_key, self.user.pk, group_name
+        ):
+            logger.warning(
+                "Subscription to group %r with an invalid token blocked.", group_name
+            )
+            await self._send_unified_message(
+                "subscription.response",
+                {
+                    "group": group_name,
+                    "status": "error",
+                    "message": "Invalid subscription token, reload the page",
                 },
             )
             return

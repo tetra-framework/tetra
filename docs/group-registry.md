@@ -2,7 +2,43 @@
 
 Tetra uses a "deny-by-default" strategy for WebSocket group subscriptions to enhance security. This prevents clients from guessing and subscribing to sensitive internal groups.
 
-Only groups that are explicitly registered in the `group_registry` can be manually subscribed to from the client side.
+A client can only subscribe to a group if both conditions are met:
+
+1. The group is registered in the `group_registry`.
+2. The client sends a valid [subscription token](#subscription-tokens) for this group.
+
+Registration alone does not grant access to a group.
+
+#### Subscription Tokens
+
+When a `ReactiveComponent` is rendered, Tetra adds a signed token for its subscription group to the HTML, and the client
+sends it when it subscribes. The token is bound to the group, the session and the user, so it is useless for other
+groups and other clients. Clients can't create tokens themselves.
+
+**Whoever gets a component rendered may subscribe to its group.** Authorization therefore belongs into the component's
+`load()` method or into the view. Raise an exception there if the user must not see the data:
+
+```python
+from django.core.exceptions import PermissionDenied
+
+class PatientDetail(ReactiveComponent):
+    def load(self, patient):
+        if not self.request.user.has_perm("myapp.view_patient", patient):
+            raise PermissionDenied
+        self.patient = patient
+
+    def get_subscription(self):
+        return self.patient.get_tetra_instance_channel()
+```
+
+Don't build the group name from a [public attribute](components.md#public-attributes) without checking its value in
+`get_subscription()`: clients can change public attributes, and would get a token for any group they like.
+
+Tokens have no expiry date, and an existing subscription stays active until the client unsubscribes or disconnects.
+
+!!! warning "Reload the page after login or logout"
+    A login or logout changes the session and the user. If the page is not reloaded, the open WebSocket connection still
+    uses the old ones, and rejects the tokens of all components that are rendered afterwards.
 
 #### Automatic Registration
 
@@ -54,3 +90,9 @@ If a client attempts to subscribe to a group that is not registered (and not one
 
 *   **Server-side**: A warning will be logged: `Subscription to unregistered group 'group_name' blocked.`
 *   **Client-side**: The subscription request will return an error status with the message `"Subscription group is not registered"`.
+
+If the token is missing or invalid, the subscription is denied as well:
+
+*   **Server-side**: A warning will be logged: `Subscription to group 'group_name' with an invalid token blocked.`
+*   **Client-side**: The subscription request will return an error status with the message
+    `"Invalid subscription token, reload the page"`.

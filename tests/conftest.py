@@ -105,6 +105,21 @@ def browser():
         browser.close()
 
 
+@pytest.fixture
+def subscribe_message():
+    """Returns a function that builds a subscribe message with a valid token."""
+    from tetra.registry import create_subscription_token
+
+    def _subscribe_message(communicator, group: str) -> dict:
+        scope = communicator.scope
+        token = create_subscription_token(
+            scope["session"].session_key, scope["user"].pk, group
+        )
+        return {"type": "subscribe", "group": group, "token": token}
+
+    return _subscribe_message
+
+
 def pytest_configure(config):
     """Auto-add the slow mark to the config at runtime"""
     settings.configure(

@@ -41,7 +41,9 @@ async def test_custom_user_auto_subscription(tetra_ws_communicator):
 # Since we cannot easily switch AUTH_USER_MODEL per test in async context with get_user_model()
 # being called early, this test is meant to be run with AUTH_USER_MODEL="another_app.CustomUser"
 # configured in settings.
-async def test_custom_user_manual_subscription_validation(tetra_ws_communicator):
+async def test_custom_user_manual_subscription_validation(
+    tetra_ws_communicator, subscribe_message
+):
     """Test manual subscription validation with custom user model."""
     communicator = tetra_ws_communicator
     user = communicator.scope["user"]
@@ -70,6 +72,6 @@ async def test_custom_user_manual_subscription_validation(tetra_ws_communicator)
     # Old hardcoded "user." prefix should be treated as a normal group now
     old_group = "user.1"
     channels_group_registry.register(old_group)
-    await communicator.send_json_to({"type": "subscribe", "group": old_group})
+    await communicator.send_json_to(subscribe_message(communicator, old_group))
     response = await communicator.receive_json_from()
     assert response["payload"]["status"] == "subscribed"

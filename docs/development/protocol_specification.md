@@ -58,9 +58,14 @@ A request to execute a public method on a component.
 ```json
 {
   "type": "subscribe",
-  "group": "my-update-group"
+  "group": "my-update-group",
+  "token": "3f1c..."
 }
 ```
+
+- `token`: The value of the `tetra-subscription-token` attribute that the server rendered into the component's root
+  element. It is only valid for this group, session and user. Without a valid token, the server responds with the status
+  `"error"`. See [WebSocket Group Registry](../group-registry.md#subscription-tokens).
 
 #### Unsubscribe
 ```json

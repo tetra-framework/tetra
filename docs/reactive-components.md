@@ -106,6 +106,10 @@ class NewsTicker(ReactiveComponent):
         return f"news.{self.category}"
 ```
 
+When Tetra renders the component, it adds a signed token for this group to the HTML. Clients can only subscribe with a
+valid token, so **whoever gets the component rendered may subscribe to its group**. Check permissions in `load()` or in
+the view, before the component is rendered. See [subscription tokens](group-registry.md#subscription-tokens).
+
 ### Manual updates and notifications
 You can push custom data or trigger events on the client:
 
