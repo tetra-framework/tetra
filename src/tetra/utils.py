@@ -432,7 +432,17 @@ class TetraJSONDecoder(json.JSONDecoder):
     def object_hook(self, obj) -> Any:
         if "__type" not in obj:
             return obj
-        _type: str = obj["__type"]
+        try:
+            return self._decode_type(obj["__type"], obj)
+        except json.JSONDecodeError:
+            raise
+        except (KeyError, TypeError, ValueError, OverflowError) as e:
+            raise json.JSONDecodeError(
+                f"Invalid {obj['__type']!r} object: {e!r}", "", 0
+            ) from e
+
+    @staticmethod
+    def _decode_type(_type: str, obj: dict) -> Any:
         if _type == "datetime":
             return datetime_parser.parse(obj["value"])
         elif _type == "set":
@@ -468,7 +478,7 @@ class TetraJSONDecoder(json.JSONDecoder):
             )
             message.uid = obj["uid"] if "uid" in obj else None
             return message
-        raise json.JSONDecodeError(f"Cannot decode '{_type}' object from JSON.", obj, 0)
+        raise json.JSONDecodeError(f"Cannot decode {_type!r} object from JSON.", "", 0)
 
 
 def to_json(obj: Any) -> str:

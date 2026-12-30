@@ -138,3 +138,23 @@ def test_unknown_type_fallback():
 
 def test_none() -> None:
     assert to_json(None) == "{}"
+
+
+@pytest.mark.parametrize(
+    "obj",
+    [
+        {"__type": "unknown"},
+        {"__type": ["set"]},
+        {"__type": "set"},
+        {"__type": "set", "value": 1},
+        {"__type": "set", "value": [[]]},
+        {"__type": "datetime", "value": "x"},
+        {"__type": "datetime", "value": None},
+        {"__type": "file"},
+        {"__type": "message", "message": "x"},
+    ],
+)
+def test_malformed_typed_object_is_a_json_error(obj):
+    """The view answers with a 400 then, instead of a server error."""
+    with pytest.raises(json.JSONDecodeError):
+        from_json(json.dumps(obj))
