@@ -1396,6 +1396,14 @@ class Component(BasicComponent):
         else:
             component.renderer = BaseRenderer(component)
 
+        # Uploads from previous requests. load() may replace them, e.g. with the file of
+        # a ModelFormComponent's object.
+        uploads = {
+            attr: value
+            for attr, value in vars(component).items()
+            if isinstance(value, NamedTemporaryUploadedFile)
+        }
+
         # Try to reload the component state. If the component's load() method
         # fails because database objects no longer exist, raise a StaleComponentStateError
         try:
@@ -1466,13 +1474,9 @@ class Component(BasicComponent):
                     # from the encrypted state. The client's name, size and
                     # content_type must not be trusted.
                     if getattr(state_value, "_reconstructed", False):
-                        original_value = getattr(component, key, None)
-                        if isinstance(original_value, NamedTemporaryUploadedFile):
-                            state_value = original_value
-                        else:
-                            # if the file is not in the original state, it means it
-                            # was not uploaded by this user in a previous request.
-                            state_value = None
+                        # if the file is not in the original state, it means it
+                        # was not uploaded by this user in a previous request.
+                        state_value = uploads.get(key)
 
                     if not state_value:
                         continue
@@ -2234,31 +2238,12 @@ class FormComponent(Component):
             form: The form instance that contains the invalid form data.
         """
 
-    def _call_public_method(
-        self, request, method_name, children_state, *args
-    ) -> JsonResponse | FileResponse:
-        """Override to automatically submit form when files are uploaded.
+    @public
+    def submit(self) -> None:
+        """Submits the form.
 
-        When files are uploaded via any component method call, they need to be
-        processed immediately since browser file inputs are cleared on subsequent
-        requests. This method checks if files were uploaded and automatically
-        validates the form before calling the requested method.
-        """
-        # Check if any files were uploaded in this request
-        has_uploaded_files = bool(self._temp_files)
-
-        # If files were uploaded and the method is not already submit(),
-        # automatically validate and process the form first
-        if has_uploaded_files and method_name != "submit":
-            self._process_form()
-
-        # Now call the original method
-        return super()._call_public_method(request, method_name, children_state, *args)
-
-    def _process_form(self) -> None:
-        """Internal method to validate and process the form.
-
-        This is called both by submit() and automatically when files are uploaded.
+        The component will validate the data against the form, and if the form is valid,
+        it will call form_valid(), else form_invalid().
         """
         self.form_submitted = True
 
@@ -2270,15 +2255,6 @@ class FormComponent(Component):
             for attr, value in self._form.cleaned_data.items():
                 setattr(self, attr, value)
             self.form_invalid(self._form)
-
-    @public
-    def submit(self) -> None:
-        """Submits the form.
-
-        The component will validate the data against the form, and if the form is valid,
-        it will call form_valid(), else form_invalid().
-        """
-        self._process_form()
 
     def _reset(self):
         """Internally resets all form fields to their defaults set in load(). This

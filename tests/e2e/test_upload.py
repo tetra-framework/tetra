@@ -42,7 +42,7 @@ class UploadComponent(FormComponent):
 
     @public
     def action(self):
-        """just a dummy"""
+        self.text = "Action called"
 
     # language=html
     template = """
@@ -107,7 +107,8 @@ def test_upload_file_with_submit(page: Page, component_locator):
 def test_upload_file_with_other_component_method(page: Page, component_locator):
     """Test component that provides a file upload button.
 
-    This test uploads a file, and checks if it was saved correctly.
+    This test uploads a file with another method, and checks if it was only saved after
+    submitting the form.
     """
     file_path = settings.BASE_DIR / "apps/main/assets/upload.txt"
 
@@ -122,6 +123,11 @@ def test_upload_file_with_other_component_method(page: Page, component_locator):
         lambda response: reverse("tetra:component-call") in response.url
     ):
         component.locator("#action-button").click()
+    # The form must not be processed yet, the file is just kept for a later submit.
+    expect(component.locator("#result")).to_have_text("Action called")
+    expect(component.locator("#filename")).to_have_text("")
+
+    component.locator("#submit-button").click()
     expect(component.locator("#result")).to_have_text("Uploaded successfully")
 
     # Get the uploaded filename and verify content
