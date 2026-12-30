@@ -2061,6 +2061,11 @@ def get_python_type_from_form_field(field, initial) -> type:
         forms.FileField: UploadedFile | FieldFile | File,
     }
 
+    # Fields with multiple values derive from the fields with a single value. The
+    # component only holds the raw values, for model fields the primary keys.
+    if isinstance(field, (ModelMultipleChoiceField, forms.MultipleChoiceField)):
+        return list
+
     # Check for ModelChoiceField first (special case)
     if isinstance(field, ModelChoiceField):
         return field.queryset.model
@@ -2083,6 +2088,11 @@ def get_python_type_from_form_field(field, initial) -> type:
             return python_type
         return Any
     return Any
+
+
+def _get_pks(values) -> list:
+    """Replaces the model objects in the given values with their primary keys."""
+    return [v.pk if isinstance(v, models.Model) else v for v in values]
 
 
 class FormComponent(Component):
@@ -2119,6 +2129,13 @@ class FormComponent(Component):
         if form_class:
             for field_name, field in form_class.base_fields.items():
                 initial = field.initial
+                if isinstance(
+                    field, (ModelMultipleChoiceField, forms.MultipleChoiceField)
+                ):
+                    # Alpine only collects multiple values if the attribute is a list.
+                    initial = (
+                        _get_pks(initial) if isinstance(initial, (list, tuple)) else []
+                    )
                 # Try to read the type of the component attribute from the form field.
                 python_type = get_python_type_from_form_field(field, initial)
                 # Form fields should always be Optional because they can be None
@@ -2191,9 +2208,7 @@ class FormComponent(Component):
     def _get_client_model(self, name, model_class, pk) -> Model | None:
         """Only accepts objects that the form field offers, else returns None."""
         field = self.form_class.base_fields.get(name)
-        if not isinstance(field, ModelChoiceField) or isinstance(
-            field, ModelMultipleChoiceField
-        ):
+        if not isinstance(field, ModelChoiceField):
             return super()._get_client_model(name, model_class, pk)
 
         # The form's __init__() or DynamicFormMixin may change the queryset depending on
@@ -2291,6 +2306,8 @@ class FormComponent(Component):
             self.form_errors = self._form.errors.get_json_data(escape_html=True)
             # set the possibly cleaned values back to the component's attributes
             for attr, value in self._form.cleaned_data.items():
+                if isinstance(value, models.QuerySet):
+                    value = _get_pks(value)
                 self._set_client_value(attr, value)
             self.form_invalid(self._form)
 
@@ -2500,6 +2517,26 @@ class ModelFormComponent(FormComponent):
         for name in {f.attname for f in self.object._meta.fields}:
             # FIXME: this recursively sets self.object.<attname> again:
             setattr(self, name, getattr(self.object, name))
+
+        # Relations that are part of the form use the field name instead of the attname.
+        form_fields = self.form_class.base_fields
+        for field in self.object._meta.fields:
+            if not field.is_relation or field.name not in form_fields:
+                continue
+            if getattr(self.object, field.attname) is not None:
+                setattr(self, field.name, getattr(self.object, field.name))
+            elif self.object._state.adding:
+                setattr(self, field.name, form_fields[field.name].initial)
+            else:
+                setattr(self, field.name, None)
+        for field in self.object._meta.many_to_many:
+            if field.name not in form_fields:
+                continue
+            if self.object.pk is not None:
+                pks = getattr(self.object, field.name).values_list("pk", flat=True)
+            else:
+                pks = getattr(type(self), field.name)
+            setattr(self, field.name, list(pks))
 
     # def _get_context_object_name(self, is_list=False):
     #     """

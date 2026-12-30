@@ -186,6 +186,10 @@ The attribute of a `ModelChoiceField` contains the chosen object. Only objects o
 the client, including a queryset that is set in the form's `__init__()` or by
 [`get_<field>_queryset()`](#dynamically-dependent-fields). Any other choice becomes `None`.
 
+The attribute of a `ModelMultipleChoiceField` or `MultipleChoiceField` is a list with the raw values, so primary keys for
+model objects. The form checks them against the field's queryset or choices. Use `form.cleaned_data` in `form_valid()` to
+get the objects.
+
 ### Dynamically dependent fields
 
 It is common that fields' values change dependent on another field's value. This is a common dilemma in Django and usually only can be solved using small chunks of Javascript that are sprinkled all over the client form. Tetra solves this problem smoothly by providing hook methods to dynamically update form fields. Have a look at this example:
