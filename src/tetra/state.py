@@ -1,5 +1,6 @@
 import gzip
 import base64
+import json
 import logging
 import pickle
 import time
@@ -488,14 +489,13 @@ def unpickle_state(data) -> Any | None:
 def _get_fernet_for_request(request: HttpRequest) -> Fernet:
     if hasattr(request, "_tetra_state_fernet") and request._tetra_state_fernet:
         return request._tetra_state_fernet
+    # Get the user before the session key: this loads the session, which drops an
+    # invalid session key.
+    username = request.user.get_username() if request.user.is_authenticated else None
     if not request.session.session_key:
         request.session.create()
-    salt = "".join(
-        [
-            request.session.session_key,
-            request.user.get_username() if request.user.is_authenticated else "",
-        ]
-    )
+    # JSON keeps both values apart, simply joining them would be ambiguous.
+    salt = json.dumps([request.session.session_key, username])
     hkdf = HKDF(
         algorithm=hashes.SHA256(),
         length=32,
