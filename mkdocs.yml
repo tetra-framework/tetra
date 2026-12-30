@@ -52,8 +52,10 @@ nav:
     - slots.md
     - include-js-css.md
     - if-else-filters.md
-    - state-security.md
     - magic-static.md
+  - Security:
+    - state-security.md
+    - threat-model.md
   - Websocket connections:
     - group-registry.md
     - online-status.md

@@ -12,6 +12,8 @@ By using Pickle for the serialisation of the server state we are able to support
 
 It is essential that the Django `SECRET_KEY` is kept secure. It should never be checked into source controls, and ideally be stored securely by a secrets management system.
 
+The [threat model](threat-model.md) lists who Tetra protects against, and which attacks it does not cover.
+
 ## Security Safeguards
 
 State tokens are encrypted and signed, so a client can neither read nor change them. As a second line of defence, Tetra only unpickles types from a predefined "safe list". Unpickling a token can't import modules or call anything outside that list, and this includes the data of [custom picklers](#custom-type-serialization). It also can't change objects that exist outside of the token, like classes, model fields or enum members.
