@@ -56,9 +56,12 @@ class Router(Component):
     _consumed_path: str = ""
     _remaining_path: str = ""
 
+    # URL parameters of the matched route. Deliberately not public: client state
+    # is applied after load() and must never override the matched route's params.
+    url_params: dict[str, Any] = {}
+
     # Public state for templates and JS
     current_path: str = public("")
-    url_params: dict[str, Any] = public({})
 
     # Root vs nested router flag. Root routers actively watch $store.route.path
     # and trigger re-renders on navigation. Nested routers are passive — they are

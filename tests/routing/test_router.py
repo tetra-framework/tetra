@@ -4,6 +4,8 @@ from tetra import Library, Component
 from tetra.components.default.router import Router
 from tetra.router import route, reverse, reverse_lazy
 from tetra.middleware import TetraDetails
+from tetra.state import encode_component
+from tetra.utils import from_json, to_json
 from tetra.tests.fixtures import add_session_to_request
 
 
@@ -921,3 +923,25 @@ def test_consumed_path_tracking():
     context = router.get_context_data()
     assert "patient" in context["_consumed_path"]
     assert "222" in context["_consumed_path"]
+
+
+def test_client_cannot_override_matched_url_params():
+    """Client state must never replace the params of the matched route."""
+    request = _get_request("/patient/123/")
+    router = RouteWithParamsRouter(request)
+    router.render()
+
+    data = {
+        "key": router.key,
+        "current_path": "/patient/123/",
+        "is_root_router": True,
+        "url_params": {"patient_id": "evil"},
+    }
+    state = from_json(
+        to_json({"encrypted": encode_component(router), "data": data})
+    )
+    resumed = RouteWithParamsRouter.from_state(state, request)
+
+    assert resumed.url_params == {"patient_id": 123}
+    assert resumed.request.tetra.route_params == {"patient_id": 123}
+

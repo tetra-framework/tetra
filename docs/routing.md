@@ -303,7 +303,7 @@ AppRouter layout
 - `template`: Custom template string for the router layout (must include `{% router_view %}` to render matched components)
 - `current_component`: (Read-only property) The fully qualified name of the currently matched component
 - `current_path`: (Public) The current URL path being handled by the router
-- `url_params`: (Public) Dict of URL parameters extracted from the current path (available in templates and passed to child routers)
+- `url_params`: (Server-side only, not sent to or accepted from the client) Dict of URL parameters extracted from the current path (available in templates and passed to child routers)
 
 ### `Router` Class Methods
 

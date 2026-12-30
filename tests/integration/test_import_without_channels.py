@@ -3,6 +3,15 @@ import pytest
 from unittest.mock import patch
 
 
+@pytest.fixture(autouse=True)
+def restore_sys_modules():
+    """Put the original tetra modules back, so later tests don't see duplicate classes."""
+    saved = dict(sys.modules)
+    yield
+    sys.modules.clear()
+    sys.modules.update(saved)
+
+
 def test_import_tetra_without_channels():
     """
     Test that tetra can be imported without channels,
