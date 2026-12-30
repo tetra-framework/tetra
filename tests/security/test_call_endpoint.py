@@ -35,3 +35,21 @@ def test_invalid_request_id_is_rejected(client, request_id):
 )
 def test_valid_or_missing_request_id_is_accepted(client, message):
     assert post_call(client, **message).status_code == 404
+
+
+def test_navigation_does_not_log_the_session_key(client, caplog):
+    session = client.session
+    session.save()
+    with caplog.at_level("DEBUG", logger="tetra.views"):
+        response = client.post(
+            reverse("tetra:navigate"),
+            data={
+                "protocol": "tetra-1.0",
+                "type": "navigation",
+                "payload": {"path": "/some/path"},
+            },
+            content_type="application/json",
+        )
+    assert response.status_code == 204
+    assert "/some/path" in caplog.text
+    assert session.session_key not in caplog.text

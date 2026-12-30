@@ -206,10 +206,7 @@ def navigate(request) -> HttpResponse:
             logger.warning("Navigation event received without path")
             return HttpResponseBadRequest()
 
-        logger.debug(
-            f"Client-side navigation to '{path}' "
-            f"(session: {request.session.session_key if hasattr(request, 'session') else 'none'})"
-        )
+        logger.debug(f"Client-side navigation to '{path}'")
 
         # Future: Could trigger server-side route handlers or analytics here
         # For now, just acknowledge receipt
