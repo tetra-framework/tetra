@@ -93,6 +93,24 @@ the encrypted state. Only keys that are declared public properties of the compon
 attributes, model fields not exposed as public, ...) is ignored and logged as a warning. File objects sent by the client
 never carry a server path: temporary uploads are only recovered from the encrypted server state.
 
+A public property that is annotated with a Django model is sent as primary key, and Tetra loads the object with the key
+that the client sends back. If the property belongs to a `ModelChoiceField` of a
+[FormComponent](form-components.md#model-choice-fields), only objects of the field's queryset are accepted.
+
+!!! warning
+    For all other model properties, the client can choose **any** object of that model. Check in your component if the user
+    may access it, or don't make the property public.
+
+    ```python
+    class InvoiceView(Component):
+        invoice: Invoice = public(None)
+
+        @public
+        def pay(self):
+            if self.invoice.customer != self.request.user:
+                raise PermissionDenied
+    ```
+
 ## State optimizations
 
 A number of optimizations have been made to ensure that the Pickled state is efficient and doesn't become stale. These include:

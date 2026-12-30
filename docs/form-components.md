@@ -180,6 +180,12 @@ If you want to change the location where Tetra uploads files temporarily, change
 Just keep in mind, that the file is already **uploaded at the first POST request**.
 
 
+### Model choice fields
+
+The attribute of a `ModelChoiceField` contains the chosen object. Only objects of the field's `queryset` are accepted from
+the client, including a queryset that is set in the form's `__init__()` or by
+[`get_<field>_queryset()`](#dynamically-dependent-fields). Any other choice becomes `None`.
+
 ### Dynamically dependent fields
 
 It is common that fields' values change dependent on another field's value. This is a common dilemma in Django and usually only can be solved using small chunks of Javascript that are sprinkled all over the client form. Tetra solves this problem smoothly by providing hook methods to dynamically update form fields. Have a look at this example:
@@ -233,6 +239,10 @@ You have to do two things:
 ###### `get_<field:T>_queryset(self)-> QuerySet[T]`
 
 Return a `QuerySet` for that field that is valid for the current state of the component. 
+
+If a parent field changes, the chosen object may not be part of the new queryset any more. The attribute is `None` then.
+Plain values are set first, then the model choice fields in the order of the form. So define a parent field before the
+fields that depend on it, and handle parents that are still `None`.
 
 ###### `get_<field>_disabled(self) -> bool`
 

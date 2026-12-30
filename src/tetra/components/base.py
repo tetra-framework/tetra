@@ -18,7 +18,11 @@ from threading import local
 
 from django import forms
 from django.conf import settings
-from django.core.exceptions import ImproperlyConfigured, ObjectDoesNotExist
+from django.core.exceptions import (
+    ImproperlyConfigured,
+    ObjectDoesNotExist,
+    ValidationError,
+)
 from django.core.files import File
 from django.core.files.uploadedfile import UploadedFile
 from django.db.models.fields.files import FieldFile
@@ -32,6 +36,7 @@ from django.forms import (
     FileField,
     ModelForm,
     ModelChoiceField,
+    ModelMultipleChoiceField,
 )
 from django.template.base import Template
 from django.template.loader import render_to_string
@@ -1428,23 +1433,33 @@ class Component(BasicComponent):
         # Only public properties may be set by the client: anything else (private
         # attributes, model fields not exposed as public, ...) is server-side
         # state and must never be overwritten by untrusted client data.
-        public_properties = set(cls._public_properties)
-        for key, state_value in component_state["data"].items():
-            if key not in public_properties:
-                if key != "__serverStores":
-                    logger.warning(
-                        f"Ignoring client data '{key}' for component "
-                        f"'{cls.__name__}': not a public property."
-                    )
+        client_data = component_state["data"]
+        for key in client_data:
+            if key not in cls._public_properties and key != "__serverStores":
+                logger.warning(
+                    f"Ignoring client data '{key}' for component "
+                    f"'{cls.__name__}': not a public property."
+                )
+
+        attribute_types = {}
+        for key in cls._public_properties:
+            if key not in client_data:
                 continue
             # try to get attribute type (from the class annotations created when the
             # component was declared); search the full MRO so inherited annotations
             # from parent component classes are found too.
-            AttributeType = NoneType
+            attribute_types[key] = NoneType
             for _klass in type(component).__mro__:
                 if hasattr(_klass, "__annotations__") and key in _klass.__annotations__:
-                    AttributeType = _klass.__annotations__[key]
+                    attribute_types[key] = _klass.__annotations__[key]
                     break
+
+        # Set models last, in the order of the public properties: which objects are
+        # allowed may depend on the other values (see DynamicFormMixin).
+        for key, AttributeType in sorted(
+            attribute_types.items(), key=lambda item: is_subclass_of(item[1], Model)
+        ):
+            state_value = client_data[key]
 
             # if client data type is a model, try to see the value in the
             # recovered data as Model.pk and get the model again.
@@ -1456,12 +1471,16 @@ class Component(BasicComponent):
                     if isinstance(AttributeType, type) and issubclass(
                         AttributeType, Model
                     ):
-                        state_value = AttributeType.objects.get(pk=state_value)
+                        state_value = component._get_client_model(
+                            key, AttributeType, state_value
+                        )
                     else:
                         # If it's a Union/Optional, we need to find the Model class
                         for arg in get_args(AttributeType):
                             if isinstance(arg, type) and issubclass(arg, Model):
-                                state_value = arg.objects.get(pk=state_value)
+                                state_value = component._get_client_model(
+                                    key, arg, state_value
+                                )
                                 break
                 else:
                     state_value = None  # or attr_type.objects.none()
@@ -1679,6 +1698,10 @@ class Component(BasicComponent):
     def _set_client_value(self, name, value) -> None:
         """Sets a public attribute to a value that comes from the client."""
         setattr(self, name, value)
+
+    def _get_client_model(self, name, model_class, pk) -> Model | None:
+        """Returns the object that the client has chosen for a public attribute."""
+        return model_class.objects.get(pk=pk)
 
     @property
     def client(self) -> CallbackList:
@@ -2172,6 +2195,25 @@ class FormComponent(Component):
         form = cls(**self.get_form_kwargs())
         self._add_alpine_models_to_fields(form)
         return form
+
+    def _get_client_model(self, name, model_class, pk) -> Model | None:
+        """Only accepts objects that the form field offers, else returns None."""
+        field = self.form_class.base_fields.get(name)
+        if not isinstance(field, ModelChoiceField) or isinstance(
+            field, ModelMultipleChoiceField
+        ):
+            return super()._get_client_model(name, model_class, pk)
+
+        # The form's __init__() or DynamicFormMixin may change the queryset depending on
+        # values that are already set, so a new form is needed for each field.
+        field = self.get_form().fields.get(name)
+        if field is None:
+            # The form has removed the field, so ignore the client's value.
+            return getattr(self, name)
+        try:
+            return field.queryset.get(pk=pk)
+        except (ObjectDoesNotExist, ValidationError, ValueError, TypeError):
+            return None
 
     def _add_alpine_models_to_fields(self, form, prefix: str = None) -> None:
         """Connects the form's fields to the Tetra backend using x-model attributes."""
