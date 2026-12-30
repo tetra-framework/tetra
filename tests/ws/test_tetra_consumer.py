@@ -511,3 +511,46 @@ async def test_anonymous_client_does_not_join_users_group():
     await ComponentDispatcher.notify("users", "tetra:internal", {})
     assert await communicator.receive_nothing()
     await communicator.disconnect()
+
+
+@pytest.mark.django_db
+async def test_log_has_no_session_key_and_no_forged_lines(
+    tetra_ws_communicator, caplog
+):
+    """Session keys are secrets, and clients must not be able to write log lines."""
+    from tetra.consumers import TetraConsumer
+    from channels.testing import WebsocketCommunicator
+
+    caplog.set_level("DEBUG", logger="tetra.consumers")
+    scope = tetra_ws_communicator.scope
+    session_key = scope["session"].session_key
+    forged = "\nforged line" + "x" * 1000
+    registered_group = f"registered{forged}"
+    channels_group_registry.register(registered_group)
+
+    communicator = WebsocketCommunicator(TetraConsumer.as_asgi(), "/ws/tetra/")
+    communicator.scope.update({"session": scope["session"], "user": scope["user"]})
+    await communicator.connect()
+    for message in (
+        {"type": "subscribe", "group": f"session.{session_key}"},
+        {"type": "subscribe", "group": f"another_app.customuser{forged}"},
+        {"type": "subscribe", "group": f"another_app.customuser.{forged}"},
+        {"type": "subscribe", "group": f"unregistered{forged}"},
+        {"type": "subscribe", "group": registered_group},
+        {"type": "navigation", "payload": {"path": f"/{forged}"}},
+        {"type": forged},
+        {"type": [forged]},
+    ):
+        await communicator.send_json_to(message)
+    await communicator.send_json_to({"type": "ping"})
+    while (await communicator.receive_json_from())["type"] != "pong":
+        pass
+    await communicator.disconnect()
+    channels_group_registry.unregister(registered_group)
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert len([message for message in messages if "forged line" in message]) == 7
+    for message in messages:
+        assert session_key not in message
+        assert "\n" not in message
+        assert len(message) < 300

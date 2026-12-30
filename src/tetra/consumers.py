@@ -12,6 +12,11 @@ from .registry import channels_group_registry, verify_subscription_token
 logger = logging.getLogger(__name__)
 
 
+def _shorten(value) -> str:
+    """Limits the length of a client-controlled value for the log. Log it with %r."""
+    return str(value)[:80]
+
+
 class TetraConsumer(AsyncJsonWebsocketConsumer):
     """
     A consumer that handles WebSocket connections for Tetra.
@@ -71,10 +76,7 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
                 f"session.{self.session.session_key}", self.channel_name
             )
             self.subscribed_groups.add(f"session.{self.session.session_key}")
-            logger.debug(
-                f"Subscribed '{self.channel_name}' to 'session.{self.session.session_key}' "
-                f"group."
-            )
+            logger.debug(f"Subscribed '{self.channel_name}' to its session group.")
 
         # Connect to public broadcast group
         await self.channel_layer.group_add("broadcast", self.channel_name)
@@ -91,7 +93,7 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
         """Disconnects from all subscribed groups."""
         for group in self.subscribed_groups:
             await self.channel_layer.group_discard(group, self.channel_name)
-            logger.debug(f"Discarded '{self.channel_name}' from '{group}' group.")
+        logger.debug(f"Discarded '{self.channel_name}' from all groups.")
         # remove all subscribed groups after disconnect
         self.subscribed_groups.clear()
 
@@ -114,7 +116,8 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
             await self._handle_navigation(content)
         else:
             logger.warning(
-                f"Unknown message type received via websocket: {message_type}"
+                "Unknown message type received via websocket: %r",
+                _shorten(message_type),
             )
 
     async def _send_unified_message(
@@ -168,7 +171,8 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
             parts = group_name[len(self.user_prefix) + 1 :].split(".")
             if len(parts) == 1:
                 logger.warning(
-                    f"Manual subscription to private user group '{group_name}' blocked."
+                    "Manual subscription to private user group %r blocked.",
+                    _shorten(group_name),
                 )
                 await self._send_unified_message(
                     "subscription.response",
@@ -184,10 +188,8 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
             # you cannot manually subscribe to a session group.
             # While we could check against the current valid session key, it is way
             # too dangerous, enabling XSS attacks. So deny that completely.
-            logger.warning(
-                f"Unauthorized access to group {group_name} by session "
-                f"{self.session.session_key if self.session else None} blocked."
-            )
+            # Don't log the group name, it contains a session key.
+            logger.warning("Manual subscription to a session group blocked.")
             await self._send_unified_message(
                 "subscription.response",
                 {
@@ -200,7 +202,7 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
 
         if not channels_group_registry.is_allowed(group_name):
             logger.warning(
-                f"Subscription to unregistered group '{group_name}' blocked."
+                "Subscription to unregistered group %r blocked.", _shorten(group_name)
             )
             await self._send_unified_message(
                 "subscription.response",
@@ -218,7 +220,8 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
             data.get("token"), self.session.session_key, self.user.pk, group_name
         ):
             logger.warning(
-                "Subscription to group %r with an invalid token blocked.", group_name
+                "Subscription to group %r with an invalid token blocked.",
+                _shorten(group_name),
             )
             await self._send_unified_message(
                 "subscription.response",
@@ -285,10 +288,7 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
             return
 
         # Log navigation for debugging
-        logger.debug(
-            f"Client-side navigation (ws) to '{path}' "
-            f"(session: {self.session.session_key if self.session else 'none'})"
-        )
+        logger.debug("Client-side navigation (ws) to %r", _shorten(path))
 
         # Future: Could trigger server-side route handlers here
         # For now, just acknowledge receipt (optional - fire-and-forget is fine)
