@@ -5,6 +5,25 @@ const Tetra = {
   offlineCallQueue: [], // Queue for method calls made while offline
   queueRetryTimer: null, // Timer for periodic queue retry attempts
 
+  /**
+   * Navigate to `url`, but only for http(s) URLs. Other schemes (e.g.
+   * `javascript:`) are refused, since the URL may come from the server state.
+   */
+  redirectTo(url) {
+    let parsed;
+    try {
+      parsed = new URL(url, window.location.href);
+    } catch (e) {
+      console.error(`Tetra: refusing redirect to invalid URL "${url}"`);
+      return;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      console.error(`Tetra: refusing redirect to "${url}" — only http: and https: URLs are allowed.`);
+      return;
+    }
+    document.location = parsed.href;
+  },
+
   debug(...args) {
     // Only output debug messages when DEBUG is enabled
     if (window.__tetra_debug) {
@@ -1263,7 +1282,7 @@ const Tetra = {
         Tetra.debug(`Replaced component with key ${this.key} and ID ${this.component_id}`);
       },
       _redirect(url) {
-        document.location = url;
+        Tetra.redirectTo(url);
       },
       _dispatch(name, data) {
         this.$dispatch(name, {
@@ -1763,7 +1782,7 @@ const Tetra = {
             item.callback && item.callback.length === 1 && item.callback[0] === '_redirect'
         );
         if (redirectCallback && redirectCallback.args && redirectCallback.args.length > 0) {
-          document.location = redirectCallback.args[0];
+          Tetra.redirectTo(redirectCallback.args[0]);
           return;
         }
       }
