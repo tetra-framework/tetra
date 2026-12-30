@@ -13,6 +13,20 @@ title: Changelog
     After v1.0 we will move to using [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [0.11.0] – 2026-12-31
+### Security
+- Only delete the temporary file when resetting a form: a visitor could delete files in the working directory.
+- Escape Django messages in inline scripts: `</script>` in a message could inject JavaScript.
+- Escape attribute values in the `{% ... %}` tag, and reject invalid attribute names.
+- Escape `to` and `active_class` of the `Link` component in its Alpine expressions.
+- Require a signed token for WebSocket subscriptions: any client could read the updates of all reactive models.
+
+### Changed
+- **Breaking:** Custom `subscribe` messages need a [subscription token](group-registry.md#subscription-tokens).
+- **Breaking:** `ReactiveComponent`s that override `get_extra_tags()` must call `super()` to get their token.
+- Open pages must be reloaded after the upgrade. A login or logout without a page reload blocks new subscriptions.
+
 ### Fixed
 - Add the `--force` option to `tetrabuild`, which was documented in 0.7.1 but missing. When building single libraries, it keeps the collected files of all others.
 - Rebuild component JS/CSS after a Tetra update: `tetrabuild` and `runserver` kept assets built by an older version, which could break component calls.
