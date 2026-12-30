@@ -202,14 +202,17 @@ class PickleNamedTemporaryUploadedFile(Pickler):
         }
 
     @staticmethod
-    def unpickle(data: dict) -> NamedTemporaryUploadedFile:
-        return NamedTemporaryUploadedFile(
+    def unpickle(data: dict) -> NamedTemporaryUploadedFile | None:
+        file = NamedTemporaryUploadedFile(
             name=data["name"],
             size=data["size"],
             content_type=data["content_type"],
             charset=settings.DEFAULT_CHARSET,
             temp_path=data["temp_path"],
+            create_file=False,
         )
+        # The temporary file may have been moved or removed in the meantime.
+        return file if file.file is not None else None
 
 
 @register_pickler(BlockNode, b"BlockNode")
