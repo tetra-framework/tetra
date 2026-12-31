@@ -55,8 +55,8 @@ When processing queued calls, Tetra handles different HTTP status codes with app
 | **200 (Success)** | Apply response | Server accepted the request, apply the response normally |
 | **401/403 (Auth)** | Rollback, don't retry | Authentication/authorization failed, restore previous state |
 | **409 (Conflict)** | Refresh component | State conflict detected, fetch fresh state from server |
-| **500+ (Server Error)** | Rollback and retry | Temporary server issue, restore state and retry later |
-| **Network Error** | Rollback and retry | Connection issue, restore state and retry when online |
+| **500+ (Server Error)** | Retry | Temporary server issue, keep the state and retry later |
+| **Network Error** | Retry | Connection issue, keep the state and retry when online |
 
 ### Component Identification
 

@@ -44,6 +44,9 @@ The online status is maintained through several mechanisms:
 2.  **WebSocket Connection**: If the WebSocket connection is explicitly closed, the status is immediately set to `offline`.
 3.  **Ping/Pong Mechanism**: If no activity is detected for a configurable period (default: 10 seconds), Tetra sends a `ping` message to the server via WebSocket. If no `pong` is received within a timeout (default: 5 seconds), the status is set to `offline`.
 
+On pages without reactive components there is no WebSocket connection. There, the status only follows the online status
+of the browser and failed requests.
+
 ## Configuration
 
 TODO

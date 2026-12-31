@@ -39,8 +39,12 @@ const Tetra = {
     }
     // Handle initial messages passed from the server
     if (window.__tetra_messages) {
-      this.handleInitialMessages(window.__tetra_messages);
+      const messages = window.__tetra_messages;
       delete window.__tetra_messages;
+      // Before this event, no component listens yet
+      document.addEventListener(
+        'alpine:initialized', () => this.handleInitialMessages(messages), { once: true }
+      );
     }
 
     // Initialize global subscription store
@@ -168,7 +172,7 @@ const Tetra = {
       // Set another timeout to check if we got a response
       const timeout = window.__tetra_pingTimeout || 5000;
       this.pingTimeout = setTimeout(() => this.setOfflineStatus(), timeout);
-    } else {
+    } else if (window.__tetra_useWebsockets || !navigator.onLine) {
       this.setOfflineStatus();
     }
   },
@@ -216,10 +220,6 @@ const Tetra = {
   },
 
   handleInitialMessages(messages) {
-    // We need to wait for Alpine components to be ready before dispatching events to them.
-    // However, since we use 'defer' for tetra.js and Alpine, they should be ready around the same time.
-    // To be safe, we can use Alpine.nextTick or a small timeout if needed, but 
-    // usually dispatching on document should work if components listen there.
     messages.forEach((message) => {
       document.dispatchEvent(new CustomEvent('tetra:new-message', {
         detail: message,
@@ -260,7 +260,7 @@ const Tetra = {
 
       this.ws.onmessage = (event) => {
         this.updateOnlineStatus();
-        const data = JSON.parse(event.data);
+        const data = this.jsonDecode(event.data);
         if (data.type === 'pong') {
           if (this.pingTimeout) {
             clearTimeout(this.pingTimeout);
@@ -564,7 +564,7 @@ const Tetra = {
     this.offlineCallQueue = [];
 
     // Process each queued call sequentially
-    for (const queuedCall of queue) {
+    for (const [index, queuedCall] of queue.entries()) {
       try {
         const { component, methodName, args, componentMetadata, preCallSnapshot, optimisticUpdate } = queuedCall;
 
@@ -714,9 +714,9 @@ const Tetra = {
           }
 
           if (response.status >= 500) {
-            // Server error - rollback and re-queue for retry
+            // Server error - re-queue for retry. No rollback, as the call is still pending
+            // and the user may have entered other data in the meantime.
             console.warn(`Server error (${response.status}) replaying queued call to ${methodName}, will retry`);
-            this.rollbackOptimisticUpdate(componentInstance, preCallSnapshot);
 
             // Re-queue at the end for retry
             this.offlineCallQueue.push(queuedCall);
@@ -748,31 +748,21 @@ const Tetra = {
           });
 
         } catch (error) {
-          // Network error - rollback and re-queue at front
-          if (error.isNetworkError) {
-            console.warn('Network error during queue replay, rolling back and re-queuing:', error);
-            this.rollbackOptimisticUpdate(componentInstance, preCallSnapshot);
-
-            componentInstance.$dispatch('tetra:after-request', {
-              component: componentInstance,
-              triggerEl: triggerEl,
-              requestId: requestId
-            });
-
-            this.offlineCallQueue.unshift(queuedCall); // Put back at front
-            this.setOfflineStatus();
-            break; // Stop processing queue
-          }
-
-          // For other errors, log and continue
-          console.error('Error replaying queued call:', error);
           componentInstance.$dispatch('tetra:after-request', {
             component: componentInstance,
             triggerEl: triggerEl,
             requestId: requestId
           });
+          throw error;
         }
       } catch (error) {
+        if (error.isNetworkError) {
+          // Put this call and all following ones back at the front, in the same order
+          console.warn('Network error during queue replay, re-queuing:', error);
+          this.offlineCallQueue.unshift(...queue.slice(index));
+          this.setOfflineStatus();
+          break; // Stop processing queue
+        }
         console.error('Error processing queued call:', error);
         // Continue with next call
       }
@@ -804,6 +794,7 @@ const Tetra = {
 
     const requestId = Math.random().toString(36).substring(2, 15);
     const metadata = componentMetadata;
+    const { __state, ...state } = preCallSnapshot.data;
 
     // Reconstruct the request envelope from snapshot
     const requestEnvelope = {
@@ -814,8 +805,8 @@ const Tetra = {
         component_id: component.component_id,
         method: methodName,
         args: args || [],
-        state: preCallSnapshot.data,
-        encrypted_state: preCallSnapshot.data.__state,
+        state: state,
+        encrypted_state: __state,
         children_state: [],
         app_name: metadata.app_name,
         library_name: metadata.library_name,
@@ -885,12 +876,7 @@ const Tetra = {
 
       return true;
     } catch (error) {
-      if (error.isNetworkError) {
-        console.warn('Network error during replay without component, re-queuing:', error);
-        this.offlineCallQueue.unshift(queuedCall);
-        this.setOfflineStatus();
-        return false;
-      }
+      if (error.isNetworkError) throw error; // processOfflineCallQueue() handles it
 
       console.error('Error replaying call without component:', error);
       return false;
@@ -902,7 +888,8 @@ const Tetra = {
 
     // Restore public state from snapshot
     for (const key in preCallSnapshot.data) {
-      if (component.hasOwnProperty(key)) {
+      // hasOwnProperty() does not work with Alpine's data proxy
+      if (key in component) {
         component[key] = preCallSnapshot.data[key];
       }
     }
@@ -926,23 +913,20 @@ const Tetra = {
     // Capture current component state for potential rollback
     const snapshot = {
       data: {},
-      html: component.$el ? component.$el.outerHTML : null,
+      // $el would be the element that triggered the call
+      html: component.$root ? component.$root.outerHTML : null,
       timestamp: Date.now()
     };
 
     // Copy all public properties
-    for (const key in component) {
-      if (!key.startsWith('_') && !key.startsWith('$') && !key.startsWith('__') &&
-          typeof component[key] !== 'function') {
-        // Deep clone the value to prevent reference issues
-        try {
-          snapshot.data[key] = Tetra.jsonDecode(Tetra.jsonEncode(component[key]));
-        } catch (e) {
-          // If value can't be serialized, store reference (best effort)
-          snapshot.data[key] = component[key];
-        }
-      }
-    }
+    (component.__serverProperties || []).forEach((key) => {
+      const value = component[key];
+      if (value === undefined) return;
+      // Deep clone the value to prevent reference issues. Files can't be cloned.
+      snapshot.data[key] = value instanceof File
+        ? value
+        : Tetra.jsonDecode(Tetra.jsonEncode(value));
+    });
 
     // Capture encrypted state (needed for server-side validation)
     if (component.__state) {
@@ -1161,7 +1145,8 @@ const Tetra = {
         this.$el.addEventListener('tetra:component-updated', reapplyLoadingState);
       },
       destroy() {
-        this.$dispatch('tetra:child-component-destroy', {component:  this});
+        // This element is already detached, so its events don't reach the parent
+        (this._parent || this).$dispatch('tetra:child-component-destroy', {component: this});
 
         // Check if this component or any parent is currently updating
         // to prevent unsubscription during morphing (could be a race condition!)
@@ -1199,6 +1184,9 @@ const Tetra = {
         if (!html) return;
 
         this.__isUpdating = true;
+        this.__isRerendering = true;
+        // Alpine initializes new children after the morph, but before the next tick
+        Alpine.nextTick(() => { this.__isRerendering = false; });
         try {
           Alpine.morph(this.$root, html, {
             updating(el, toEl, childrenOnly, skip) {
@@ -1210,7 +1198,7 @@ const Tetra = {
                 let old_data = Tetra.jsonDecode(toEl.getAttribute('x-data-update-old'));
                 let comp = window.Alpine.$data(el);
                 for (const key in data) {
-                  if (old_data.hasOwnProperty(key) && (Tetra.jsonEncode(old_data[key]) !== Tetra.jsonEncode(comp[key]))) {
+                  if (old_data.hasOwnProperty(key) && !Tetra.isEqual(old_data[key], comp[key])) {
                     // If the data that was submitted to the server has since changed we don't overwrite it
                     continue
                   }
@@ -1545,7 +1533,7 @@ const Tetra = {
             const currentChildVal = this[childAttr];
             const currentParentVal = parentComp[parentAttr];
             if (currentParentVal === currentChildVal) return;
-            if (Tetra.jsonEncode(currentParentVal) !== Tetra.jsonEncode(currentChildVal)) {
+            if (!Tetra.isEqual(currentParentVal, currentChildVal)) {
               this.__syncingBindings = true;
               parentComp[parentAttr] = currentChildVal;
               Alpine.nextTick(() => {
@@ -1558,23 +1546,37 @@ const Tetra = {
           if (parentComp.__watchedBindings.has(bindingKey)) return;
           parentComp.__watchedBindings.set(bindingKey, true);
 
+          // The children may change, so look them up each time
           parentComp.$watch(parentAttr, () => {
-            if (this.__isUpdating) return;
             if (parentComp.__isUpdating) return;
-            if (this.__syncingBindings) return;
-            const currentParentVal = parentComp[parentAttr];
-            if (this[childAttr] === currentParentVal) return;
-            this.__syncingBindings = true;
-            this[childAttr] = currentParentVal;
-            Alpine.nextTick(() => {
-              this.__syncingBindings = false;
+            Object.values(parentComp.__childComponents).forEach((child) => {
+              child.__syncBindingFromParent(parentAttr);
             });
           });
         });
 
+        if (parentComp.__isRerendering) {
+          // Added to an existing parent, whose values must not be reset
+          new Set(Object.values(this.__bindings)).forEach((parentAttr) => {
+            this.__syncBindingFromParent(parentAttr);
+          });
+          return;
+        }
         this.__syncingBindings = true;
         this.__syncBindingsToParent();
         this.__syncingBindings = false;
+      },
+      __syncBindingFromParent(parentAttr) {
+        if (!this.__bindings || this.__isUpdating || this.__syncingBindings) return;
+        const parentVal = this._parent[parentAttr];
+        Object.entries(this.__bindings).forEach(([childAttr, attr]) => {
+          if (attr !== parentAttr || this[childAttr] === parentVal) return;
+          this.__syncingBindings = true;
+          this[childAttr] = parentVal;
+          Alpine.nextTick(() => {
+            this.__syncingBindings = false;
+          });
+        });
       },
       __syncBindingsToParent() {
         if (!this.__bindings || !this._parent) return;
@@ -1586,7 +1588,7 @@ const Tetra = {
           const childVal = this[childAttr];
           // Skip if same reference (prevent triggering the watcher)
           if (parentVal === childVal) return;
-          if (Tetra.jsonEncode(parentVal) !== Tetra.jsonEncode(childVal)) {
+          if (!Tetra.isEqual(parentVal, childVal)) {
             parentComp[parentAttr] = childVal;
           }
         });
@@ -1610,8 +1612,10 @@ const Tetra = {
           if (comp.key === this.key) {
             return
           }
-          delete this.__childComponents[comp.key];
-          event.detail.component._parent = null;
+          // A new component with the same key may already have replaced this one
+          if (this.__childComponents[comp.key]?.$el === comp.$el) {
+            delete this.__childComponents[comp.key];
+          }
         }
       }
     }
@@ -1644,6 +1648,18 @@ const Tetra = {
           const {init, destroy, ...script_rest} = script;
           const initialData = Tetra.jsonDecode(initialDataJson);
           const data = {
+            // Alpine writes properties that a nested component does not have into the
+            // outermost one. So each component needs its own copy of these.
+            component_id: null,
+            _parent: null,
+            __bindings: null,
+            __watchedBindings: null,
+            __activeRequests: null,
+            __subscribedGroups: null,
+            __isUpdating: false,
+            __isRerendering: false,
+            __isSyncingFromStore: null,
+            __syncingBindings: false,
             componentName,
             __initInner: init,
             __destroyInner: destroy,
@@ -2045,14 +2061,19 @@ const Tetra = {
    * Creates a Date from a Python datetime, date, or time. As long as it is not changed,
    * it keeps the original text: a Date has no "date only" or "no time zone", and inputs
    * (type="date" etc.) need the ISO format.
+   *
+   * `type` is "datetime", "date" or "time", as JavaScript has only one type for them.
    */
-  decodeDatetime(isoString) {
+  decodeDatetime(isoString, type) {
     const date = new Date(isoString);
     const time = date.getTime();
     date.toString = () => Object.is(date.getTime(), time)
       ? isoString
       : Date.prototype.toString.call(date);
-    date.toTetraJSON = () => Object.is(date.getTime(), time) ? isoString : date.toJSON();
+    date.toTetraJSON = () => ({
+      __type: type,
+      value: Object.is(date.getTime(), time) ? isoString : date.toJSON(),
+    });
     return date;
   },
 
@@ -2060,10 +2081,7 @@ const Tetra = {
     // JSON.stringify has already converted a Date to a string, so get the original
     const original = this[key];
     if (original instanceof Date) {
-      return {
-        __type: 'datetime',
-        value: original.toTetraJSON ? original.toTetraJSON() : value,
-      };
+      return original.toTetraJSON ? original.toTetraJSON() : { __type: 'datetime', value };
     } else if (value instanceof Set) {
       return {
         __type: 'set',
@@ -2084,8 +2102,8 @@ const Tetra = {
 
   jsonReviver(key, value) {
     if (value && typeof value === 'object' && value.__type) {
-      if (value.__type === 'datetime') {
-        return Tetra.decodeDatetime(value.value);
+      if (['datetime', 'date', 'time'].includes(value.__type)) {
+        return Tetra.decodeDatetime(value.value, value.__type);
       } else if (value.__type === 'set') {
         return new Set(value.value);
       }
@@ -2095,6 +2113,16 @@ const Tetra = {
 
   jsonEncode(obj) {
     return JSON.stringify(obj, Tetra.jsonReplacer);
+  },
+
+  /** Compares the content. Equal dates may have a different text, e.g. "Z" or ".000Z". */
+  isEqual(a, b) {
+    const encode = (obj) => JSON.stringify(obj, function (key, value) {
+      const original = this[key];
+      if (!(original instanceof Date)) return Tetra.jsonReplacer.call(this, key, value);
+      return { __type: 'datetime', value: original.getTime() || String(original) };
+    });
+    return encode(a) === encode(b);
   },
 
   jsonDecode(s) {

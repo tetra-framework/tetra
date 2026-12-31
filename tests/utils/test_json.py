@@ -48,8 +48,8 @@ def test_date():
     data = {"d": d}
     json_str = to_json({"data": data})
     decoded = from_json(json_str)
-    # date is decoded back as a datetime by datetime_parser.parse
-    assert decoded["data"]["d"].date() == d
+    assert type(decoded["data"]["d"]) is datetime.date
+    assert decoded["data"]["d"] == d
 
 
 def test_time():
@@ -57,8 +57,7 @@ def test_time():
     data = {"t": t}
     json_str = to_json({"data": data})
     decoded = from_json(json_str)
-    # time is also decoded back as a datetime by datetime_parser.parse
-    assert decoded["data"]["t"].time() == datetime.time(12, 30, 45, 123000)
+    assert decoded["data"]["t"] == datetime.time(12, 30, 45, 123000)
 
 
 def test_set():

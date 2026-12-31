@@ -49,7 +49,7 @@ def test_dates_and_sets_keep_their_type_and_value(page: Page, component_locator)
         component.locator("#unchanged").click()
     when, day, tags, value = received[0]
     assert when == datetime(2024, 5, 6, 7, 8, 9)
-    assert day.date() == date(2024, 5, 6)
+    assert day == date(2024, 5, 6)
     assert tags == {"a"}
     assert value.timestamp() == 0
 
@@ -179,3 +179,38 @@ def test_siblings_without_key_keep_their_own_state(page: Page, component_locator
         component.locator("#rerender").click()
     page.wait_for_timeout(200)
     expect(counters).to_have_text(["1", "2"])
+
+
+@lib.register
+class DeepLeaf(Component):
+    @public(update=False)
+    def go(self):
+        self.client._parent._parent.show("from leaf")
+
+    template = "<button id='leaf' @click='go()'>x</button>"
+
+
+@lib.register
+class DeepMiddle(Component):
+    template = "<div id='middle'>{% client_runtime.DeepLeaf / %}</div>"
+
+
+@lib.register
+class DeepRoot(Component):
+    template = "<div>{% client_runtime.DeepMiddle / %}</div>"
+    script = "export default { show(text) { window.__root = text } }"
+
+
+@pytest.mark.playwright
+def test_nested_components_have_their_own_parent(page: Page, component_locator):
+    """Alpine wrote `_parent` and `component_id` of children to the root component."""
+    root = component_locator(DeepRoot)
+    page.locator("#leaf").click()
+    page.wait_for_function("window.__root === 'from leaf'")
+    ids = page.evaluate(
+        "['#leaf', '#middle'].map(s => [Alpine.$data(document.querySelector(s)), s])"
+        ".map(([data, s]) => data.component_id ==="
+        " document.querySelector(s).getAttribute('tetra-component-id'))"
+    )
+    assert ids == [True, True]
+    assert root.evaluate("el => Alpine.$data(el)._parent") is None

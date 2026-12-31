@@ -340,7 +340,7 @@ class TetraJSONEncoder(json.JSONEncoder):
                 r = r[:-6] + "Z"
             return {"__type": "datetime", "value": r}
         elif isinstance(obj, datetime.date):
-            return {"__type": "datetime", "value": obj.isoformat()}
+            return {"__type": "date", "value": obj.isoformat()}
         elif isinstance(obj, datetime.time):
             if is_aware(obj):
                 # TODO: investigate this further
@@ -348,7 +348,7 @@ class TetraJSONEncoder(json.JSONEncoder):
             r = obj.isoformat()
             if obj.microsecond:
                 r = r[:12]
-            return {"__type": "datetime", "value": r}
+            return {"__type": "time", "value": r}
         elif isinstance(obj, set):
             return {"__type": "set", "value": list(obj)}
         # TODO: merge from DjangoJSONEncoder:
@@ -445,6 +445,10 @@ class TetraJSONDecoder(json.JSONDecoder):
     def _decode_type(_type: str, obj: dict) -> Any:
         if _type == "datetime":
             return datetime_parser.parse(obj["value"])
+        elif _type == "date":
+            return datetime_parser.parse(obj["value"]).date()
+        elif _type == "time":
+            return datetime_parser.parse(obj["value"]).time()
         elif _type == "set":
             for value in obj["value"]:
                 # Integers that share their hash (multiples of 2**61-1) would make

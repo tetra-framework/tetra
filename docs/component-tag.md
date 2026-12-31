@@ -103,7 +103,7 @@ Your components `load` methods can accept any number of optional positional and 
 
 Tetra uses the `key` argument to find the state of a child component again when its parent is rendered. Without a `key`,
 the children of the same class are numbered in the order they are rendered. So if the order or the number of children can
-change, e.g. in a loop, always pass a unique `key`:
+change, e.g. in a loop or an `{% if %}` block, always pass a unique `key`:
 
 ``` django
 {% for item in items %}
