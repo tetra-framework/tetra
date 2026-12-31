@@ -49,11 +49,30 @@ title: Changelog
 - **Breaking:** `date` and `time` properties arrive as `date` and `time` in Python, no longer as `datetime`.
 - Values from the browser are converted to `date`, `time`, `datetime` or `Decimal`, if the attribute is annotated so.
 - The offline queue keeps the state of the component while a call is retried, and only rolls back rejected calls.
+- `push_url()` and `replace_url()` update the route store, so routers and links follow the new URL.
+- Emptying a file input removes the uploaded file from the component and from the server.
 - `Redirect` replaces the history entry, so that the back button works.
 - **Breaking:** Uploading a file with another method no longer submits the form, only `submit()` does.
 
 ### Fixed
 - A client-side error after a successful method call sent the call a second time.
+- Watchers of lists, sets and dates were called again after each response, without end.
+- Keyed children lost their data in the browser if they were sorted or moved.
+- Components of a library that is loaded later, e.g. after a navigation, had no JavaScript.
+- `self.client._dispatch()` works together with `@public.listen`.
+- The `tetra:navigate` event works, and the back button after `Router.navigate()` too.
+- Reactive components no longer ignore updates that were triggered by a request of their children.
+- Updates by WebSocket no longer write unknown fields into parent components, and don't reset the local data.
+- `replace_url()` raised a `TypeError`, and `push_url()` kept the old query parameters in `request.tetra`.
+- Form components accept any input until validation, e.g. empty numbers, and `TypedChoiceField` and `JSONField`.
+- `ModelFormComponent` classes can be inherited.
+- Overridden public methods were registered twice, so watchers ran twice.
+- Watchers get `value` and `old_value` with the type of the attribute.
+- Model properties with `None` as default don't need an `Optional` annotation.
+- Objects whose file is missing in the storage can be edited.
+- Apps with a plain `components.py` module no longer stop the server.
+- `tetrabuild` recognizes changes of inherited scripts and styles.
+- Messages in a database session work under ASGI.
 - The offline queue lost all queued calls if a retry failed, and never rolled back rejected calls.
 - Child components had no data if they were removed and later rendered again.
 - Nested components shared internal fields, e.g. `_parent._parent` led to the wrong component.
