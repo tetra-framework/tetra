@@ -1,11 +1,10 @@
-import json
 import uuid
 import warnings
 from urllib.parse import urlsplit, urlunsplit
 
 from django.contrib.messages import get_messages
 from django.contrib.messages.storage.base import Message
-from django.http import HttpRequest, QueryDict, FileResponse
+from django.http import HttpRequest, QueryDict
 from django.middleware.csrf import get_token
 from django.utils.functional import cached_property
 
@@ -272,25 +271,25 @@ class TetraMiddleware:
         # Fast path for non-Tetra requests - only handle messages
         return self._process_messages_only(request, response)
 
+    @staticmethod
+    def _is_page(response) -> bool:
+        """Returns True if the browser shows this response as an HTML page.
+
+        Only then, messages can be delivered. Reading them for any other response (e.g.
+        a redirect) would remove them before the user sees them.
+        """
+        return (
+            not response.streaming
+            and "text/html" in response.headers.get("Content-Type", "")
+            and not 300 <= response.status_code < 400
+            and response.status_code < 500
+        )
+
     def _process_messages_only(self, request, response):
         """Fast path for non-Tetra requests - only process Django messages."""
-        if isinstance(response, FileResponse):
+        if not self._is_page(response):
             return response
 
-        # If it's a Tetra protocol response, messages are already included
-        if (
-            "Content-Type" in response.headers
-            and "application/json" in response.headers["Content-Type"]
-            and hasattr(response, "content")
-        ):
-            try:
-                content = json.loads(response.content)
-                if isinstance(content, dict) and content.get("protocol") == "tetra-1.0":
-                    return response
-            except (json.JSONDecodeError, TypeError):
-                pass
-
-        # Standard Django request
         messages: list[Message] = []
         for message in get_messages(request):
             if not hasattr(message, "uid"):
@@ -298,55 +297,27 @@ class TetraMiddleware:
             messages.append(message)
 
         if messages:
-            if (
-                "Content-Type" in response.headers
-                and "text/html" in response.headers["Content-Type"]
-            ):
-                # For standard HTML, inject as a small script at the end of body
-                content = response.content.decode()
-                script = f"<script>window.__tetra_messages = {json_for_script(messages)};</script>"
-                if "</body>" in content:
-                    content = content.replace("</body>", f"{script}</body>")
-                else:
-                    content += script
-                response.content = content.encode()
+            # For standard HTML, inject as a small script at the end of body
+            content = response.content.decode()
+            script = f"<script>window.__tetra_messages = {json_for_script(messages)};</script>"
+            if "</body>" in content:
+                content = content.replace("</body>", f"{script}</body>")
+            else:
+                content += script
+            response.content = content.encode()
 
         return response
 
     def _process_response(self, request, response, csrf_token):
         """Full processing for Tetra requests - includes script/style injection."""
-        if isinstance(response, FileResponse):
+        if not self._is_page(response):
             return response
-
-        # Check if this is a Tetra protocol 1.0 response
-        is_tetra_1_0 = False
-        if (
-            "Content-Type" in response.headers
-            and "application/json" in response.headers["Content-Type"]
-            and hasattr(response, "content")
-        ):
-            try:
-                content = json.loads(response.content)
-                if isinstance(content, dict) and content.get("protocol") == "tetra-1.0":
-                    is_tetra_1_0 = True
-            except (json.JSONDecodeError, TypeError):
-                pass
 
         messages: list[Message] = []
-        if not is_tetra_1_0:
-            # Fallback for standard HTML responses that use Tetra components
-            for message in get_messages(request):
-                if not hasattr(message, "uid"):
-                    message.uid = str(uuid.uuid4())
-                messages.append(message)
-
-        if (
-            "Content-Type" not in response.headers
-            or "text/html" not in response.headers["Content-Type"]
-        ):
-            return response
-        if int(response.status_code) >= 500:
-            return response
+        for message in get_messages(request):
+            if not hasattr(message, "uid"):
+                message.uid = str(uuid.uuid4())
+            messages.append(message)
 
         if hasattr(request, "tetra_components_used") and request.tetra_components_used:
             if not hasattr(request, "tetra_scripts_placeholder_string"):
