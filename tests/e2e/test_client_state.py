@@ -199,6 +199,36 @@ class SearchRouter(Router):
     """
 
 
+@lib.register
+class QueryPusher(Component):
+    @public(update=False)
+    def push(self):
+        self.push_url("/search/?q=pushed")
+
+    template = "<button id='outside' @click='push()'>push</button>"
+
+
+@lib.register
+class TwoRouters(Component):
+    template = '''
+    <div>
+        {% client_state.SearchRouter key="a" / %}{% client_state.SearchRouter key="b" / %}
+        {% client_state.QueryPusher / %}
+    </div>
+    '''
+
+
+def test_all_routers_follow_the_query(page: Page, component_locator):
+    component = component_locator(TwoRouters)
+    queries = component.locator("#query")
+    page.evaluate("Tetra.navigate('/search/')")
+    expect(queries).to_have_text(["fast:", "fast:"])
+    page.evaluate("Tetra.navigate('/search/?q=1')")
+    expect(queries).to_have_text(["fast:q=1", "fast:q=1"])
+    component.locator("#outside").click()
+    expect(queries).to_have_text(["fast:q=pushed", "fast:q=pushed"])
+
+
 def test_navigation_with_another_query(page: Page, component_locator):
     component = component_locator(SearchRouter)
     links = component.locator("a")
@@ -288,3 +318,64 @@ def test_slot_content_calls_methods_of_its_component(page: Page, component_locat
     component.locator("#bump").click()
     expect(component.locator("#count")).to_have_text("4")
     expect(component.locator(".box #bump")).to_have_count(1)
+
+
+@lib.register
+class LoopEvents(Component):
+    items = public([1])
+    count = public(0)
+
+    @public
+    def bump(self):
+        self.count += 1
+
+    template = """
+    <div>
+        <b id="count">{{ count }}</b>
+        <template x-for="i in items">
+            <button id="bump" @click="bump()" @tetra:before-request="log.push('before')"
+                    @tetra:after-request="log.push('after')">x</button>
+        </template>
+    </div>
+    """
+    script = """
+    export default { log: [] }
+    """
+
+
+def test_request_events_reach_the_trigger_element(page: Page, component_locator):
+    component = component_locator(LoopEvents)
+    component.locator("#bump").click()
+    expect(component.locator("#count")).to_have_text("1")
+    data = "Alpine.$data(document.querySelector('#count')).log.join()"
+    assert page.evaluate(data) == "before,after"
+
+
+@lib.register
+class Caller(Component):
+    n = public(0)
+
+    @public
+    def up(self):
+        self.n += 1
+        self.client._parent.bump(3)
+
+    template = "<div><b id='n'>{{ n }}</b><button id='up' @click='up()'>up</button></div>"
+
+
+@lib.register
+class CallerParent(Component):
+    total = public(0)
+
+    @public
+    def bump(self, amount):
+        self.total += amount
+
+    template = "<div><b id='total'>{{ total }}</b>{% client_state.Caller / %}</div>"
+
+
+def test_child_keeps_its_state_after_calling_the_parent(page: Page, component_locator):
+    component = component_locator(CallerParent)
+    component.locator("#up").click()
+    expect(component.locator("#total")).to_have_text("3")
+    expect(component.locator("#n")).to_have_text("1")

@@ -67,13 +67,14 @@ const Tetra = {
     Alpine.store('route', {
       path: window.location.pathname,
       search: window.location.search,
-      // The last query for which the routers have shown the page
-      handledSearch: window.location.search,
+      // The root element of the component that has set the URL, null after a navigation
+      changedBy: null,
       go(path, replace = false) {
         history[replace ? 'replaceState' : 'pushState']({}, '', path)
         this.update()
       },
-      update() {
+      update(changedBy = null) {
+        this.changedBy = changedBy
         this.path = window.location.pathname
         this.search = window.location.search
       },
@@ -1317,11 +1318,8 @@ const Tetra = {
         } else {
           window.history.pushState(null, '', url);
         }
-        // Routers and links follow the store. A component that only changes the query has
-        // already handled it, and must not be rendered from scratch.
-        const route = Alpine.store('route');
-        route.update();
-        route.handledSearch = route.search;
+        // Routers and links follow the store
+        Alpine.store('route').update(this.__rootEl);
       },
       _updateSearchParam(param, value) {
         const url = new URL(window.location);
@@ -1665,7 +1663,7 @@ const Tetra = {
       (data) => Alpine.raw(data.__componentMetadata) === componentMetadata
     );
     if (index < 1) return scope;
-    const trigger = { $el: scope.$el, $event: scope.$event };
+    const trigger = { $el: scope.$el, $event: scope.$event, $dispatch: scope.$dispatch };
     return Alpine.mergeProxies([trigger, ...stack.slice(index)]);
   },
 
@@ -1932,7 +1930,13 @@ const Tetra = {
             '_removeComponent', '_setValueByName'
           ]);
 
-          callbacks.forEach((item) => {
+          // Methods of a parent come last: they send the state of this component, so it must
+          // be up to date.
+          const isForParent = (item) => item.callback?.[0] === '_parent';
+          const sorted = [
+            ...callbacks.filter((item) => !isForParent(item)), ...callbacks.filter(isForParent)
+          ];
+          sorted.forEach((item) => {
             // Validate callback structure
             if (!item.callback || !Array.isArray(item.callback) || item.callback.length === 0) {
               console.error('Invalid callback structure: missing or invalid callback array');
