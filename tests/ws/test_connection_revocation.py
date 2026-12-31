@@ -22,6 +22,11 @@ pytestmark = pytest.mark.django_db(transaction=True)
 BACKEND = "django.contrib.auth.backends.AllowAllUsersModelBackend"
 
 
+@pytest.fixture(autouse=True)
+def database_sessions(settings):
+    settings.SESSION_ENGINE = "django.contrib.sessions.backends.db"
+
+
 @pytest.fixture
 def clock(monkeypatch):
     """Replaces the clock of the consumer."""

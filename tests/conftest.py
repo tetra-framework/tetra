@@ -148,6 +148,9 @@ def pytest_configure(config):
         DATABASES={
             "default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}
         },
+        # All threads of the live server share one in-memory SQLite connection. With
+        # parallel requests, a session in the database is sometimes not found.
+        SESSION_ENGINE="django.contrib.sessions.backends.cache",
         AUTH_USER_MODEL="another_app.CustomUser",
         TEMPLATES=[
             {
