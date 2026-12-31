@@ -28,6 +28,9 @@ Tetra provides built-in CSS rules for loading indicators without requiring custo
 
 When you add a `t-indicator` attribute to an element that initiates a request, Tetra finds the element matching that CSS selector and applies the `tetra-indicator-{component_id}` class, binding the indicator to your component. Multiple components can share the same indicator element (e.g., a global spinner), with each receiving a separate binding.
 
+The selector applies to the whole page. So if a component is used several times, give each one its own indicator, e.g.
+`t-indicator="#spinner-{{ key }}"`.
+
 Without a `t-indicator` attribute, Tetra automatically shows/hides elements with the `tetra-indicator` class **inside** the requesting element.
 
 

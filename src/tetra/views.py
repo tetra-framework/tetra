@@ -11,7 +11,7 @@ from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_POST
 
 from . import Library
-from .components.base import used_library_urls
+from .components.base import RenderDataMode, used_library_urls
 from .utils import from_json, NamedTemporaryFileUploadHandler, request_id
 from .exceptions import StaleComponentStateError
 from .state import StateException
@@ -196,7 +196,9 @@ def _component_method(request) -> HttpResponse:
 
     # Handle special _refresh method by just rendering the component
     if is_refresh:
-        html = component.render()
+        # Keep the client's own data. The children are rendered from scratch, as their
+        # arguments may have changed.
+        html = component.render(mode=RenderDataMode.UPDATE)
         response_data = {
             "protocol": "tetra-1.0",
             "success": True,

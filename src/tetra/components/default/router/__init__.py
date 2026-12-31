@@ -280,14 +280,13 @@ class Router(Component):
 
     @public
     def navigate(self, path: str, push=True):
-        if push:
-            self.client._pushUrl(path)
-
-        self.current_path = path
-
         # Update request.tetra URL so current_url_path reflects the navigation
         # This ensures route matching uses the correct path
-        self.request.tetra.set_url_path(path)
+        if push:
+            self.push_url(path)
+        else:
+            self.request.tetra.set_url_path(path)
+        self.current_path = self._browser_path()
 
         self._apply_route(self._own_path(self._browser_path()))
 

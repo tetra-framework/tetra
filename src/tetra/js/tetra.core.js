@@ -2,6 +2,7 @@
 const Tetra = {
   ws: null,
   subscriptions: new Map(), // Subscribe messages by group, sent on every (re)connect
+  isInitialized: false, // Scripts of libraries can also be loaded later
   offlineCallQueue: [], // Queue for method calls made while offline
   queueRetryTimer: null, // Timer for periodic queue retry attempts
 
@@ -60,14 +61,18 @@ const Tetra = {
 
     // listen for URL changes
     this.initRouteStore()
+    this.isInitialized = true;
   },
   initRouteStore() {
     Alpine.store('route', {
       path: window.location.pathname,
       go(path, replace = false) {
         history[replace ? 'replaceState' : 'pushState']({}, '', path)
-        this.path = path
+        this.path = window.location.pathname
       }
+    })
+    window.addEventListener('tetra:navigate', (event) => {
+      this.navigate(event.detail.path)
     })
     window.addEventListener('popstate', () => {
       Alpine.store('route').path = window.location.pathname
@@ -1040,6 +1045,8 @@ const Tetra = {
           const triggerEl = event.detail.triggerEl || event.target;
           const requestId = event.detail.requestId;
 
+          // The events bubble, but each component only handles its own requests
+          if (event.detail.component.component_id !== this.component_id) return;
           if (!this.$el.contains(triggerEl) && this.$el !== triggerEl) return;
 
           if (!this.__activeRequests) {
@@ -1064,7 +1071,7 @@ const Tetra = {
             // We keep it in the map for a short while after the request is "completed"
             // to allow handleComponentUpdateData to catch late-arriving WS messages.
             setTimeout(() => {
-              this.__activeRequests.delete(requestId);
+              this.__activeRequests?.delete(requestId);
             }, 500);
           }
 
@@ -1191,6 +1198,7 @@ const Tetra = {
           Alpine.morph(this.$root, html, {
             updating(el, toEl, childrenOnly, skip) {
               if (toEl.hasAttribute && toEl.hasAttribute('x-data-maintain') && el.hasAttribute && el.hasAttribute('x-data')) {
+                Tetra.refreshDataAttribute(el);
                 toEl.setAttribute('x-data', el.getAttribute('x-data'));
                 toEl.removeAttribute('x-data-maintain');
               } else if (toEl.hasAttribute && toEl.hasAttribute('x-data-update') && el.hasAttribute && el.hasAttribute('x-data')) {
@@ -1202,8 +1210,12 @@ const Tetra = {
                     // If the data that was submitted to the server has since changed we don't overwrite it
                     continue
                   }
-                  comp[key] = data[key];
+                  // Equal lists and dates are other objects and would trigger the watchers
+                  if (!Tetra.isEqual(comp[key], data[key])) {
+                    comp[key] = data[key];
+                  }
                 }
+                Tetra.refreshDataAttribute(el);
                 toEl.setAttribute('x-data', el.getAttribute('x-data'));
                 toEl.removeAttribute('x-data-update');
               }
@@ -1228,12 +1240,15 @@ const Tetra = {
         let focusedModel = null;
         if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT') && this.$el.contains(activeEl)) {
           // Check if the focused element is bound to a model
-          focusedModel = activeEl.getAttribute('x-model');
+          const getModel = (el) => Array.from(el.attributes).find(
+            ({ name }) => name === 'x-model' || name.startsWith('x-model.')
+          )?.value;
+          focusedModel = getModel(activeEl);
           if (!focusedModel) {
             // also check for x-model on parent elements, up to the component root
             let el = activeEl.parentElement;
             while (el && el !== this.$el && !focusedModel) {
-              focusedModel = el.getAttribute('x-model');
+              focusedModel = getModel(el);
               el = el.parentElement;
             }
           }
@@ -1244,7 +1259,14 @@ const Tetra = {
             Tetra.debug(`Skipping update for focused field: ${key}`);
             continue;
           }
-          this[key] = data[key];
+          // Alpine would write a missing property into a parent component
+          if (!(key in this.$root._x_dataStack[0])) {
+            Tetra.debug(`Skipping update for unknown property: ${key}`);
+            continue;
+          }
+          if (!Tetra.isEqual(this[key], data[key])) {
+            this[key] = data[key];
+          }
         }
         // this._handleAutofocus(); // TODO: evaluate if this would make sense too
         this.__syncBindingsToParent();
@@ -1288,10 +1310,12 @@ const Tetra = {
         } else {
           window.history.pushState(null, '', url);
         }
+        // Routers and links follow the store
+        Alpine.store('route').path = window.location.pathname;
       },
       _updateSearchParam(param, value) {
         const url = new URL(window.location);
-        if (value) {
+        if (value || value === 0) {
           url.searchParams.set(param, value);
         } else {
           url.searchParams.delete(param);
@@ -1675,6 +1699,26 @@ const Tetra = {
           return data
         }
     )
+  },
+
+  /**
+   * Writes the current data into the `x-data` attribute. If Alpine moves an element, it
+   * initializes it again from this attribute.
+   */
+  refreshDataAttribute(el) {
+    const component = Alpine.$data(el);
+    const data = {};
+    [
+      ...component.__serverProperties, '__state', '__serverStores', '__bindings'
+    ].forEach((key) => {
+      const value = component[key];
+      data[key] = value instanceof File ? null : value;
+    });
+    const argument = JSON.stringify(Tetra.jsonEncode(data));
+    // Alpine must not react to this change
+    Alpine.mutateDom(() => {
+      el.setAttribute('x-data', `${component.componentName}(${argument})`);
+    });
   },
 
   getStateWithChildren(component) {
@@ -2080,6 +2124,10 @@ const Tetra = {
   jsonReplacer(key, value) {
     // JSON.stringify has already converted a Date to a string, so get the original
     const original = this[key];
+    if (value instanceof Node || value?.__serverMethods) {
+      // Events contain elements and components, which only exist in the browser
+      return undefined;
+    }
     if (original instanceof Date) {
       return original.toTetraJSON ? original.toTetraJSON() : { __type: 'datetime', value };
     } else if (value instanceof Set) {

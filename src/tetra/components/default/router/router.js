@@ -24,9 +24,5 @@ export default {
         // then {% router_view %} renders the matched component (including any
         // nested child routers that handle sub-routes).
         await this._updateHtml()
-    },
-    __rootBind: {
-        '@popstate.window': 'handleRouteChange(window.location.pathname)',
-        '@tetra:navigate.window': 'handleRouteChange($event.detail.path)',
     }
 }
