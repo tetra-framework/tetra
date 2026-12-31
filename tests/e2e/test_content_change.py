@@ -1,6 +1,6 @@
 import pytest
 from django.urls import reverse
-from playwright.sync_api import Page
+from playwright.sync_api import Page, expect
 
 from tetra import Library, public, Component
 
@@ -38,8 +38,7 @@ def test_component_click_content_change(component_locator):
 
     component.locator("#click_button").click()
     result_div = component.locator("#result")
-    result_div.wait_for(state="visible")
-    assert result_div.text_content() == "changed"
+    expect(result_div).to_have_text("changed")
 
 
 # ------------------- dynamic content return and variable change ------------------
@@ -69,5 +68,4 @@ def test_basic_component_return_value_changes_content_dynamically(component_loca
     assert button.text_content() == "Click me"
     button.click()
     result = component.locator("#result")
-    result.wait_for(state="visible")
-    assert result.text_content() == "Hello, World!"
+    expect(result).to_have_text("Hello, World!")
