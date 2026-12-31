@@ -51,7 +51,8 @@ title: Changelog
 - **Breaking:** `date` and `time` properties arrive as `date` and `time` in Python, no longer as `datetime`.
 - Values from the browser are converted to `date`, `time`, `datetime` or `Decimal`, if the attribute is annotated so.
 - The offline queue keeps the state of the component while a call is retried, and only rolls back rejected calls.
-- `push_url()` and `replace_url()` update the route store, so routers and links follow the new URL.
+- Links and routers follow `push_url()`, `replace_url()` and `update_search_param()`.
+- Callbacks for a parent component run after the callbacks of the component itself.
 - Emptying a file input removes the uploaded file from the component and from the server.
 - `Redirect` replaces the history entry, so that the back button works.
 - Reversing a route raises a `ValueError` if a parameter is missing or if the route is a regular expression.
@@ -67,6 +68,7 @@ title: Changelog
 - Lists that render their items themselves are updated if an item is deleted.
 - `Link` and `Router` follow changes of the query, e.g. from `/list/` to `/list/?page=2`.
 - Downloads without a file name were saved as "null".
+- `self.client._parent.method()` reset the calling component to its previous state.
 - Parent components are rendered even if an object in the state of a child was deleted.
 - `ModelFormComponent`s can have a field with the name `model`.
 - Routed components lost `request.tetra.route_params` on method calls.

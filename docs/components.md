@@ -435,7 +435,7 @@ class MyComponent(Component):
 
 Methods with a `_` or `$` prefix can't be called, except for Tetra's [built in methods](#built-in-client-methods).
 
-It is implemented as a queue that is sent to the client after the public method returns. The client then calls all scheduled callbacks with the provided arguments.
+It is implemented as a queue that is sent to the client after the public method returns. The client then calls all scheduled callbacks with the provided arguments, first those of the component itself, then those of its parents.
 
 Arguments must be of the same types as our extended JSON, see [public attributes](#public-attributes) for details.
 
