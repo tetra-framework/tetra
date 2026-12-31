@@ -150,3 +150,33 @@ def test_normal_operation_still_works():
 
     assert restored_comp.item.pk == item.pk
     assert restored_comp.item.name == "Test Item"
+
+
+@lib.register
+class SelectedItem(Component):
+    selected: SimpleModel | None = public(None)
+    template = "<p>{{ selected.name|default:'nothing' }}</p>"
+
+
+@lib.register
+class ItemList(Component):
+    template = "<div>{% stale_test.SelectedItem key='s' / %}</div>"
+
+
+@pytest.mark.django_db
+def test_parent_is_rendered_if_the_object_of_a_child_is_deleted():
+    request = get_request_with_session()
+    request.tetra_components_used = set()
+    item = SimpleModel.objects.create(name="Item")
+    child = SelectedItem(request, key="s")
+    child.selected = item
+    child_state = {
+        "encrypted": encode_component(child),
+        "data": {"key": "s", "selected": item.pk},
+        "children": [],
+    }
+    parent = ItemList(request)
+    parent._loaded_children_state = [child_state]
+    assert "Item</p>" in parent.render()
+    item.delete()
+    assert "nothing</p>" in parent.render()

@@ -1638,7 +1638,8 @@ class Component(BasicComponent):
                 # `from __future__ import annotations`, or a quoted type
                 namespace = vars(sys.modules[klass.__module__])
                 try:
-                    return eval(hint, namespace, dict(vars(klass)))
+                    # Without the class: `date: date` would be the default value
+                    return eval(hint, namespace)
                 except (NameError, AttributeError, SyntaxError, TypeError):
                     # e.g. only imported if TYPE_CHECKING is set
                     return Any
@@ -1811,8 +1812,11 @@ class Component(BasicComponent):
         return getattr(getattr(self.request, "tetra", None), "route_params", None) or {}
 
     def _restore_route_params(self) -> None:
-        """Provides the URL parameters of the router that has rendered this component."""
-        if self._route_params and not self._get_route_params():
+        """Provides the URL parameters of the router that has rendered this component.
+
+        If a router takes part in this request, its parameters are the current ones.
+        """
+        if self._route_params and self.request.tetra._route_params is None:
             self.request.tetra.set_route_params(dict(self._route_params))
 
     def _recall_load(self) -> None:
@@ -2621,20 +2625,8 @@ class ModelFormComponent(FormComponent):
 
     def get_model(self):
         """Returns the model class reliably."""
-        if self.model:
-            return self.model
-
-        form_class = self.get_form_class()
-        model = getattr(getattr(form_class, "_meta", None), "model", None)
-        if model:
-            self.model = model
-            return self.model
-
-        raise ImproperlyConfigured(
-            f"{self.__class__.__name__} could not resolve model. "
-            "Ensure 'form_class' defines a proper ModelForm with Meta.model, "
-            "or set 'self.model' manually."
-        )
+        # Not self.model, which may be a form field
+        return self.get_form_class()._meta.model
 
     def _pre_load(self, object: models.Model = None, *args, **kwargs) -> None:
         """

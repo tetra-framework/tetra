@@ -187,3 +187,24 @@ def test_model_attribute_without_optional(tetra_request, worker):
     assert WorkerView(tetra_request)._render_data()["worker"] is None
     component = resume(WorkerView(tetra_request), tetra_request, worker=worker.pk)
     assert component.worker == worker
+
+
+class Car(models.Model):
+    model = models.CharField(max_length=20)
+
+    class Meta:
+        app_label = "main"
+
+
+def test_form_field_named_model(tetra_request):
+    """It shadowed the model class of the component."""
+
+    class CarForm(ModelFormComponent):
+        model = Car
+        fields = ["model"]
+        template = "<div></div>"
+
+    component = CarForm(tetra_request, object=Car(model="Golf"))
+    assert component.model == "Golf"
+    component._reset()
+    assert type(component.object) is Car

@@ -13,9 +13,14 @@ from django.template.loader_tags import BlockNode, BLOCK_CONTEXT_KEY
 from django.utils.html import conditional_escape
 from django.utils.safestring import mark_safe, SafeString
 
-from ..exceptions import ComponentError, ComponentNotFound
+from ..exceptions import (
+    ComponentError,
+    ComponentNotFound,
+    StaleComponentStateError,
+)
 from ..component_register import resolve_component
 from ..components.base import get_url_context
+from ..state import StateException
 from ..utils import remove_surrounding_quotes
 
 logger = logging.getLogger(__name__)
@@ -426,31 +431,36 @@ class ComponentNode(template.Node):
                 name if counts[name] == 1 else f"{name}-{counts[name]}"
             )
         key = resolved_kwargs.get("key", resolved_attrs.get("key"))
+        options = {
+            "_attrs": resolved_attrs,
+            "_bindings": resolved_bindings,
+            "_context": resolved_context,
+            "_slots": slots,
+        }
         if children_state and key in children_state and not is_dynamic:
             component_state = children_state[key]
-            component = component_class.from_state(
-                component_state,
-                request,
-                *resolved_args,
-                **resolved_kwargs,
-                _attrs=resolved_attrs,
-                _bindings=resolved_bindings,
-                _context=resolved_context,
-                _slots=slots,
-            )
-            if "children" in component_state:
-                component._loaded_children_state = component_state["children"]
-            return component.render()
-        else:
-            return component_class.as_tag(
-                request,
-                *resolved_args,
-                **resolved_kwargs,
-                _attrs=resolved_attrs,
-                _bindings=resolved_bindings,
-                _context=resolved_context,
-                _slots=slots,
-            )
+            try:
+                component = component_class.from_state(
+                    component_state,
+                    request,
+                    *resolved_args,
+                    **resolved_kwargs,
+                    **options,
+                )
+            except (StateException, StaleComponentStateError) as e:
+                # e.g. an object was deleted. The parent must be rendered anyway.
+                logger.warning(
+                    "Rendering child component '%s' from scratch: %s",
+                    component_class.__name__,
+                    e,
+                )
+            else:
+                if "children" in component_state:
+                    component._loaded_children_state = component_state["children"]
+                return component.render()
+        return component_class.as_tag(
+            request, *resolved_args, **resolved_kwargs, **options
+        )
 
 
 @register.tag(name="...")

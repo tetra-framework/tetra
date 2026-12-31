@@ -272,8 +272,9 @@ class Router(Component):
         else:
             self._matched_component = ""
             self.url_params = {}
-            # Don't clear request.tetra params - child routers might need parent params
-            # self.request.tetra.set_route_params({})
+            # Keep the parameters of parent routers, but not those that resumed child
+            # components have saved for the previous URL.
+            self.request.tetra.set_route_params(self.request.tetra.route_params)
 
     def _match_route(self, path: str) -> Optional[tuple[str, dict[str, Any]]]:
         """

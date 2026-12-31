@@ -1025,3 +1025,28 @@ def test_routed_component_keeps_its_route_parameters():
     call.session = request.session
     component = RoutedUser.from_state(state, call)
     assert (component.user_id, component.mode) == (123, "full")
+
+
+@library.register
+class RoutedSidebar(RoutedUser):
+    template = "<nav></nav>"
+
+
+@library.register
+class SidebarRouter(Router):
+    routes = [route("user/", RoutedUser), route("user/<int:id>/", RoutedUser)]
+    template = "<div>{% test_router.RoutedSidebar / %}{% router_view %}</div>"
+
+
+@pytest.mark.parametrize("path", ["/user/", "/unknown/"])
+def test_resumed_child_does_not_restore_old_route_parameters(path):
+    request = _get_request("/user/5/")
+    router = SidebarRouter(request)
+    sidebar = RoutedSidebar(request, key="sidebar")
+    assert sidebar.user_id == 5
+    call = _get_request(path)
+    call.session = request.session
+    router = SidebarRouter.from_state({"encrypted": encode_component(router), "data": {}}, call)
+    state = {"encrypted": encode_component(sidebar), "data": {}}
+    assert RoutedSidebar.from_state(state, call).user_id == 0
+    assert router.request.tetra.route_params == {}

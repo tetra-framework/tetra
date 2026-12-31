@@ -45,13 +45,14 @@ def inline_styles_tag(source) -> str:
 class TetraDetails:
     _url: str = ""
     _websockets_available: bool = False
-    _route_params: dict = {}
+    # None if no router has matched the URL in this request
+    _route_params: dict | None = None
 
     # Based on HtmxDetails from htmx-django by adamchainz
     def __init__(self, request: HttpRequest) -> None:
         self.request = request
         self._url = self._get_header_value("T-Current-URL")
-        self._route_params = {}
+        self._route_params = None
 
     def _get_header_value(self, name: str) -> str | None:
         value = self.request.headers.get(name) or None
@@ -167,7 +168,7 @@ class TetraDetails:
         Returns:
             Dict of route parameters (read-only copy)
         """
-        return self._route_params.copy()
+        return dict(self._route_params or {})
 
     def set_route_params(self, params: dict) -> None:
         """Store route parameters extracted by Router component.
