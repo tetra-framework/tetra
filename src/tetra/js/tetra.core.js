@@ -1239,7 +1239,7 @@ const Tetra = {
         this._handleAutofocus();
         // After server re-render, push bound values to parent
         this.__syncBindingsToParent();
-        this.$dispatch('tetra:component-updated', { component: this });
+        this.__dispatchFromRoot('tetra:component-updated');
       },
       _updateData(data) {
         let activeEl = document.activeElement;
@@ -1276,7 +1276,7 @@ const Tetra = {
         }
         // this._handleAutofocus(); // TODO: evaluate if this would make sense too
         this.__syncBindingsToParent();
-        this.$dispatch('tetra:component-data-updated', { component: this });
+        this.__dispatchFromRoot('tetra:component-data-updated');
       },
       _setValueByName(name, value){
         // sets value to the input field with the given name
@@ -1289,19 +1289,25 @@ const Tetra = {
         });
       },
       _removeComponent() {
-        this.$dispatch('tetra:component-before-remove', { component: this });
+        this.__dispatchFromRoot('tetra:component-before-remove');
         this.__rootEl.remove();
         Tetra.debug(`Removed component with key ${this.key} and ID ${this.component_id}`);
       },
       _replaceComponent(html) {
         this.__isUpdating = true;
-        this.$dispatch('tetra:component-before-remove', { component: this });
+        this.__dispatchFromRoot('tetra:component-before-remove');
         this.__rootEl.insertAdjacentHTML('afterend', html);
         this.__rootEl.remove();
         this.__isUpdating = false;
-        this.$dispatch('tetra:component-updated', { component: this });
+        this.__dispatchFromRoot('tetra:component-updated');
         this._handleAutofocus();
         Tetra.debug(`Replaced component with key ${this.key} and ID ${this.component_id}`);
+      },
+      // The element that $dispatch uses may be gone after an update
+      __dispatchFromRoot(name) {
+        this.__rootEl.dispatchEvent(new CustomEvent(name, {
+          detail: { component: this }, bubbles: true, composed: true, cancelable: true
+        }));
       },
       _redirect(url) {
         Tetra.redirectTo(url);

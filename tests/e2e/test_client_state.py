@@ -379,3 +379,35 @@ def test_child_keeps_its_state_after_calling_the_parent(page: Page, component_lo
     component.locator("#up").click()
     expect(component.locator("#total")).to_have_text("3")
     expect(component.locator("#n")).to_have_text("1")
+
+
+@lib.register
+class RemovableRows(Component):
+    rows = public([1, 2])
+
+    @public
+    def remove(self, row):
+        self.rows = [r for r in self.rows if r != row]
+
+    template = """
+    <div id="rows" @tetra:component-updated="updates++">
+        {% for row in rows %}
+        <p x-data="{ open: false }"><button @click="remove({{ row }})">x</button></p>
+        {% endfor %}
+        {% if rows %}<button id="plain" @click="remove(1)">plain</button>{% endif %}
+    </div>
+    """
+    script = """
+    export default { updates: 0 }
+    """
+
+
+def test_update_event_arrives_if_the_trigger_is_removed(page: Page, component_locator):
+    component = component_locator(RemovableRows)
+    updates = "Alpine.$data(document.querySelector('#rows')).updates"
+    component.locator("p button").nth(1).click()
+    expect(component.locator("p")).to_have_count(1)
+    assert page.evaluate(updates) == 1
+    component.locator("#plain").click()
+    expect(component.locator("#plain")).to_have_count(0)
+    assert page.evaluate(updates) == 2

@@ -63,6 +63,7 @@ title: Changelog
 - A client-side error after a successful method call sent the call a second time.
 - Server methods called from a nested `x-data` element replaced that element instead of the component.
 - Slot content can call the public methods of the component that it belongs to.
+- `tetra:component-updated` was lost if the update removed the element that triggered it.
 - A selected file was lost if the parent component or the offline queue made the call, and it survived `reset()`.
 - Resetting a file field also emptied fields with the same name in other components.
 - Lists that render their items themselves are updated if an item is deleted.
