@@ -497,3 +497,22 @@ def test_url_changes_reach_all_url_properties(request_factory):
     details.set_url("http://testserver/bar")
     assert details.current_url_path == "/bar"
     assert "q" not in details.url_query_params
+
+
+@pytest.mark.parametrize(
+    "url, expected",
+    [
+        ("/foo/", "/foo/"),
+        ("/foo/?b=2", "/foo/?b=2"),
+        ("?b=2", "/x/?b=2"),
+        ("http://testserver/abs/", "/abs/"),
+        ("https://other.example/", None),
+    ],
+)
+def test_new_url_is_resolved_like_in_the_browser(request_factory, url, expected):
+    request = request_factory.get(
+        "/", HTTP_T_REQUEST="true", HTTP_T_CURRENT_URL="http://testserver/x/?a=1"
+    )
+    details = TetraDetails(request)
+    details.set_url(url)
+    assert details.current_url_full_path == expected

@@ -1,6 +1,6 @@
 import uuid
 import warnings
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from django.contrib.messages import get_messages
 from django.contrib.messages.storage.base import Message
@@ -16,7 +16,7 @@ from .utils import (
     check_websocket_support,
     clear_request_id,
 )
-from asgiref.sync import iscoroutinefunction, markcoroutinefunction
+from asgiref.sync import iscoroutinefunction, markcoroutinefunction, sync_to_async
 
 
 class TetraMiddlewareException(Exception):
@@ -185,7 +185,8 @@ class TetraDetails:
         This is needed if the browser URL will change during the request, and this
         should be reflected in the request.tetra object.
         """
-        self._url = url
+        # Like the browser, resolve it relative to the current URL
+        self._url = urljoin(self._url, url) if self._url else url
         # Invalidate cached properties that depend on the URL
         for name in (
             "current_url",
@@ -199,7 +200,7 @@ class TetraDetails:
     def set_url_query_param(self, param, value):
         """Set/replace a query parameter of the current URL in the browser.
 
-        If the value is None, the parameter is removed.
+        If the value is empty, the parameter is removed, like in the browser.
         """
         split = urlsplit(self._url)
         if (
@@ -207,7 +208,7 @@ class TetraDetails:
             and split.netloc == self.request.get_host()
         ):
             query_dict = QueryDict(split.query, mutable=True)
-            if value is None:
+            if value is None or value is False or value == "":
                 query_dict.pop(param, None)
             else:
                 query_dict[param] = value
@@ -247,13 +248,8 @@ class TetraMiddleware:
             # Clear request ID after processing
             clear_request_id()
 
-        # Only do expensive processing if Tetra components were actually used
-        if hasattr(request, "tetra_components_used") and request.tetra_components_used:
-            csrf_token = get_token(request)
-            return self._process_response(request, response, csrf_token)
-
-        # Fast path for non-Tetra requests - only handle messages
-        return self._process_messages_only(request, response)
+        # Messages and the CSRF token may need the session, and so the database
+        return await sync_to_async(self._finish_response)(request, response)
 
     def _sync_call(self, request):
         # Reset component counter for each request to ensure stable sequential IDs
@@ -269,6 +265,9 @@ class TetraMiddleware:
             # Clear request ID after processing
             clear_request_id()
 
+        return self._finish_response(request, response)
+
+    def _finish_response(self, request, response):
         # Only do expensive processing if Tetra components were actually used
         if hasattr(request, "tetra_components_used") and request.tetra_components_used:
             csrf_token = get_token(request)
