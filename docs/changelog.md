@@ -61,11 +61,14 @@ title: Changelog
 ### Fixed
 - A client-side error after a successful method call sent the call a second time.
 - Server methods called from a nested `x-data` element replaced that element instead of the component.
+- Slot content can call the public methods of the component that it belongs to.
 - A selected file was lost if the parent component or the offline queue made the call, and it survived `reset()`.
 - Resetting a file field also emptied fields with the same name in other components.
 - Lists that render their items themselves are updated if an item is deleted.
 - `Link` and `Router` follow changes of the query, e.g. from `/list/` to `/list/?page=2`.
 - Downloads without a file name were saved as "null".
+- Parent components are rendered even if an object in the state of a child was deleted.
+- `ModelFormComponent`s can have a field with the name `model`.
 - Routed components lost `request.tetra.route_params` on method calls.
 - Routes of an overridden `Router.get_routes()` were not matched.
 - `reverse()` returned the pattern for routes without or with an unknown converter.
