@@ -12,7 +12,7 @@ title: Changelog
     implementing some additional functionality.
     After v1.0 we will move to using [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.12.0] – 2026-12-31
 ### Security
 - Uploaded files and form errors were shared between all users of a server process.
 - Lists, dicts and sets as defaults of public properties were shared between all users of a server process.
