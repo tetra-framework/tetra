@@ -1,7 +1,7 @@
 <a {% ... attrs %}
    href="{{ to }}"
    @click.prevent="Tetra.navigate('{{ to|escapejs }}')"
-   :class="{ '{{ active_class|escapejs }}': $store.route.path === '{{ to|escapejs }}' }"
+   :class="{ '{{ active_class|escapejs }}': $store.route.isActive('{{ to|escapejs }}') }"
 >
     {% slot default %}{{ label }}{% endslot %}
 </a>

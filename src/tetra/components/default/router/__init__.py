@@ -60,6 +60,7 @@ class Router(Component):
     _matched_component: str = ""
     _consumed_path: str = ""
     _remaining_path: str = ""
+    _matched_kwargs: dict[str, Any] = {}
 
     # Set for nested routers: the path that the parent routers consumed, and their URL
     # parameters. This is saved with the state, as there is no parent on a method call.
@@ -125,7 +126,7 @@ class Router(Component):
             The URL path for the named route
 
         Raises:
-            ValueError: If the route name is not found
+            ValueError: If the route name is not found, or an URL parameter is missing
 
         Example:
             class MyRouter(Router):
@@ -138,65 +139,18 @@ class Router(Component):
             url = MyRouter.reverse('patient-detail', id=123)
             # Returns: 'patient/123/'
         """
-        for route_obj in cls.routes:
+        for route_obj in cls.get_routes():
             if route_obj.name == name:
-                # Use Django's reverse logic on the pattern
-                if route_obj._url_pattern:
-                    try:
-                        # Django's URLPattern.reverse() or pattern.reverse()
-                        if hasattr(route_obj._url_pattern.pattern, "reverse"):
-                            path = route_obj._url_pattern.pattern.reverse(**kwargs)
-                        else:
-                            # Fallback: manually construct path for simple patterns
-                            path = str(route_obj._url_pattern.pattern)
-                            for key, value in kwargs.items():
-                                path = path.replace(f"<int:{key}>", str(value))
-                                path = path.replace(f"<str:{key}>", str(value))
-                                path = path.replace(f"<slug:{key}>", str(value))
-                                path = path.replace(f"<uuid:{key}>", str(value))
-                                path = path.replace(f"<path:{key}>", str(value))
-                        # For empty patterns, Django may return "/" but we want ""
-                        if path == "/":
-                            path = ""
-                        return path
-                    except Exception as e:
-                        raise ValueError(
-                            f"Could not reverse route '{name}' with kwargs {kwargs}: {e}"
-                        )
-            # Check nested routes recursively
+                return route_obj.reverse(**kwargs)
             if isinstance(route_obj, NestedRoute) and route_obj.children:
                 for child_route in route_obj.children:
                     if child_route.name == name:
                         # For nested routes, combine parent and child patterns
-                        parent_path = cls._reverse_route(route_obj, **kwargs)
-                        child_path = cls._reverse_route(child_route, **kwargs)
+                        parent_path = route_obj.reverse(**kwargs)
+                        child_path = child_route.reverse(**kwargs)
                         return parent_path.rstrip("/") + "/" + child_path.lstrip("/")
 
         raise ValueError(f"Route '{name}' not found in {cls.__name__}")
-
-    @classmethod
-    def _reverse_route(cls, route_obj: Route, **kwargs) -> str:
-        """Helper to reverse a single route object."""
-        if not route_obj._url_pattern:
-            return ""
-        try:
-            if hasattr(route_obj._url_pattern.pattern, "reverse"):
-                path = route_obj._url_pattern.pattern.reverse(**kwargs)
-            else:
-                # Fallback: manually construct path
-                path = str(route_obj._url_pattern.pattern)
-                for key, value in kwargs.items():
-                    path = path.replace(f"<int:{key}>", str(value))
-                    path = path.replace(f"<str:{key}>", str(value))
-                    path = path.replace(f"<slug:{key}>", str(value))
-                    path = path.replace(f"<uuid:{key}>", str(value))
-                    path = path.replace(f"<path:{key}>", str(value))
-            # For empty patterns, Django may return "/" but we want ""
-            if path == "/":
-                path = ""
-            return path
-        except Exception:
-            return ""
 
     @classmethod
     def reverse_lazy(cls, name: str, **kwargs):
@@ -240,6 +194,9 @@ class Router(Component):
             }
         super()._call_load(*args, **kwargs)
 
+    def _restore_route_params(self) -> None:
+        """A router matches the current URL, so it does not need the previous parameters."""
+
     def _browser_path(self) -> str:
         return self.request.tetra.current_url_path or self.request.path
 
@@ -272,6 +229,7 @@ class Router(Component):
                 "_router_matched_component": self._matched_component,
                 "_remaining_path": self._remaining_path,
                 "_consumed_path": self._consumed_path,
+                "_route_kwargs": self._matched_kwargs,
                 "url_params": self.url_params,
             }
         )
@@ -324,11 +282,11 @@ class Router(Component):
         For nested routing, stores consumed and remaining path portions
         that can be passed to child Router components.
         """
-        for route_obj in self.routes:
+        for route_obj in self.get_routes():
             # First try exact match
             result = route_obj.match(path)
             if result:
-                component_name, url_params = result
+                self._matched_kwargs = route_obj.kwargs
                 # Exact match - this router consumes entire path
                 self._consumed_path = path
                 self._remaining_path = ""
@@ -340,6 +298,7 @@ class Router(Component):
 
                 if prefix_result:
                     component_name, remaining_path, url_params = prefix_result
+                    self._matched_kwargs = route_obj.kwargs
 
                     # Calculate consumed path
                     if remaining_path:
@@ -361,6 +320,7 @@ class Router(Component):
                             if child_result:
                                 # Merge parent and child URL parameters
                                 merged_params = {**url_params, **child_result[1]}
+                                self._matched_kwargs = child_route.kwargs
                                 # Update consumed/remaining for explicit child match
                                 self._consumed_path = path
                                 self._remaining_path = ""
@@ -378,4 +338,5 @@ class Router(Component):
         logger.debug(f"Router._match_route: No route matched for path '{path}'")
         self._consumed_path = ""
         self._remaining_path = ""
+        self._matched_kwargs = {}
         return None

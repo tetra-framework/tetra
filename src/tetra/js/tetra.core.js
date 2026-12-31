@@ -66,16 +66,26 @@ const Tetra = {
   initRouteStore() {
     Alpine.store('route', {
       path: window.location.pathname,
+      search: window.location.search,
       go(path, replace = false) {
         history[replace ? 'replaceState' : 'pushState']({}, '', path)
+        this.update()
+      },
+      update() {
         this.path = window.location.pathname
+        this.search = window.location.search
+      },
+      /** Tells if the given URL path is the current one. A query only counts if it has one. */
+      isActive(url) {
+        const [path, query] = url.split('#')[0].split('?')
+        return path === this.path && (!query || `?${query}` === this.search)
       }
     })
     window.addEventListener('tetra:navigate', (event) => {
       this.navigate(event.detail.path)
     })
     window.addEventListener('popstate', () => {
-      Alpine.store('route').path = window.location.pathname
+      Alpine.store('route').update()
     })
   },
   navigate(path, replace = false) {
@@ -440,6 +450,13 @@ const Tetra = {
     });
   },
   handleComponentRemoved(event) {
+    this._removeComponents(event);
+    // Subscribers of the collection may show the removed item themselves
+    if (event.target_group && event.target_group !== event.group) {
+      this.handleComponentCreated(event);
+    }
+  },
+  _removeComponents(event) {
     const { type, group, component_id, target_group, sender_id } = event;
 
     if (component_id) {
@@ -647,7 +664,7 @@ const Tetra = {
           id: requestId,
           type: "call",
           payload: {
-            component_id: componentInstance.$el.getAttribute('tetra-component-id'),
+            component_id: componentInstance.component_id,
             method: methodName,
             args: component_state.args,
             state: component_state.data,
@@ -659,18 +676,7 @@ const Tetra = {
           }
         };
 
-        // Prepare fetch payload
-        let fetchPayload = {
-          method: 'POST',
-          headers: {
-            'T-Request': "true",
-            'T-Current-URL': document.location.href,
-            'X-CSRFToken': window.__tetra_csrfToken,
-            'Content-Type': 'application/json'
-          },
-          mode: 'same-origin',
-          body: Tetra.jsonEncode(requestEnvelope)
-        };
+        const fetchPayload = Tetra.makeFetchPayload(requestEnvelope, componentInstance);
 
         // Dispatch before-request event
         componentInstance.$dispatch('tetra:before-request', {
@@ -822,17 +828,7 @@ const Tetra = {
     // Get endpoint from metadata or construct from base tetra endpoint
     const endpoint = window.__tetra_endpoint + 'call/';
 
-    const fetchPayload = {
-      method: 'POST',
-      headers: {
-        'T-Request': "true",
-        'T-Current-URL': document.location.href,
-        'X-CSRFToken': window.__tetra_csrfToken,
-        'Content-Type': 'application/json'
-      },
-      mode: 'same-origin',
-      body: Tetra.jsonEncode(requestEnvelope)
-    };
+    const fetchPayload = Tetra.makeFetchPayload(requestEnvelope);
 
     try {
       const response = await this.fetchOrNetworkError(endpoint, fetchPayload);
@@ -900,9 +896,9 @@ const Tetra = {
     }
 
     // Restore HTML if available
-    if (preCallSnapshot.html && component.$el) {
+    if (preCallSnapshot.html && component.__rootEl) {
       try {
-        Alpine.morph(component.$root, preCallSnapshot.html, {
+        Alpine.morph(component.__rootEl, preCallSnapshot.html, {
           lookahead: true
         });
         Tetra.debug('Rolled back component HTML to pre-call state');
@@ -918,8 +914,7 @@ const Tetra = {
     // Capture current component state for potential rollback
     const snapshot = {
       data: {},
-      // $el would be the element that triggered the call
-      html: component.$root ? component.$root.outerHTML : null,
+      html: component.__rootEl ? component.__rootEl.outerHTML : null,
       timestamp: Date.now()
     };
 
@@ -997,6 +992,7 @@ const Tetra = {
     return {
       // Alpine.js lifecycle:
       init() {
+        this.__rootEl = this.$el;
         this.component_id = this.$el.getAttribute('tetra-component-id');
         this.$dispatch('tetra:child-component-init', {component:  this});
         // Set component ID attribute on DOM element for targeting
@@ -1195,7 +1191,7 @@ const Tetra = {
         // Alpine initializes new children after the morph, but before the next tick
         Alpine.nextTick(() => { this.__isRerendering = false; });
         try {
-          Alpine.morph(this.$root, html, {
+          Alpine.morph(this.__rootEl, html, {
             updating(el, toEl, childrenOnly, skip) {
               if (toEl.hasAttribute && toEl.hasAttribute('x-data-maintain') && el.hasAttribute && el.hasAttribute('x-data')) {
                 Tetra.refreshDataAttribute(el);
@@ -1206,6 +1202,13 @@ const Tetra = {
                 let old_data = Tetra.jsonDecode(toEl.getAttribute('x-data-update-old'));
                 let comp = window.Alpine.$data(el);
                 for (const key in data) {
+                  if (comp[key] instanceof File) {
+                    // The server only removes files that it has received
+                    if (!data[key] && comp.__sentFiles[key] === comp[key]) {
+                      comp[key] = data[key];
+                    }
+                    continue
+                  }
                   if (old_data.hasOwnProperty(key) && !Tetra.isEqual(old_data[key], comp[key])) {
                     // If the data that was submitted to the server has since changed we don't overwrite it
                     continue
@@ -1238,7 +1241,7 @@ const Tetra = {
       _updateData(data) {
         let activeEl = document.activeElement;
         let focusedModel = null;
-        if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT') && this.$el.contains(activeEl)) {
+        if (activeEl && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA' || activeEl.tagName === 'SELECT') && this.__rootEl.contains(activeEl)) {
           // Check if the focused element is bound to a model
           const getModel = (el) => Array.from(el.attributes).find(
             ({ name }) => name === 'x-model' || name.startsWith('x-model.')
@@ -1247,7 +1250,7 @@ const Tetra = {
           if (!focusedModel) {
             // also check for x-model on parent elements, up to the component root
             let el = activeEl.parentElement;
-            while (el && el !== this.$el && !focusedModel) {
+            while (el && el !== this.__rootEl && !focusedModel) {
               focusedModel = getModel(el);
               el = el.parentElement;
             }
@@ -1260,7 +1263,7 @@ const Tetra = {
             continue;
           }
           // Alpine would write a missing property into a parent component
-          if (!(key in this.$root._x_dataStack[0])) {
+          if (!(key in this.__rootEl._x_dataStack[0])) {
             Tetra.debug(`Skipping update for unknown property: ${key}`);
             continue;
           }
@@ -1275,21 +1278,23 @@ const Tetra = {
       _setValueByName(name, value){
         // sets value to the input field with the given name
         // This is especially useful for emptying a file field, as the browser doesn't do that on page refreshes.
-        let inputs = document.getElementsByName(name);
-        for (let i = 0; i < inputs.length; i++) {
-          inputs[i].value = value;
-        }
+        this.__rootEl.querySelectorAll(`[name="${CSS.escape(name)}"]`).forEach((input) => {
+          // Child components may have fields with the same name
+          if (input.closest('[tetra-component]') === this.__rootEl) {
+            input.value = value;
+          }
+        });
       },
       _removeComponent() {
         this.$dispatch('tetra:component-before-remove', { component: this });
-        this.$root.remove();
+        this.__rootEl.remove();
         Tetra.debug(`Removed component with key ${this.key} and ID ${this.component_id}`);
       },
       _replaceComponent(html) {
         this.__isUpdating = true;
         this.$dispatch('tetra:component-before-remove', { component: this });
-        this.$root.insertAdjacentHTML('afterend', html);
-        this.$root.remove();
+        this.__rootEl.insertAdjacentHTML('afterend', html);
+        this.__rootEl.remove();
         this.__isUpdating = false;
         this.$dispatch('tetra:component-updated', { component: this });
         this._handleAutofocus();
@@ -1311,7 +1316,7 @@ const Tetra = {
           window.history.pushState(null, '', url);
         }
         // Routers and links follow the store
-        Alpine.store('route').path = window.location.pathname;
+        Alpine.store('route').update();
       },
       _updateSearchParam(param, value) {
         const url = new URL(window.location);
@@ -1320,14 +1325,16 @@ const Tetra = {
         } else {
           url.searchParams.delete(param);
         }
+        // This does not update the route store: the component has already handled the new
+        // value, so routers must not render the page again.
         window.history.pushState(null, "", url.toString());
       },
       _handleAutofocus() {
         this.$nextTick(() => {
-          if (!this.$root) {
+          if (!this.__rootEl) {
             return;
           }
-          const focus_el = this.$root.querySelector("[autofocus]");
+          const focus_el = this.__rootEl.querySelector("[autofocus]");
           if (focus_el) {
             focus_el.focus();
           }
@@ -1637,7 +1644,7 @@ const Tetra = {
             return
           }
           // A new component with the same key may already have replaced this one
-          if (this.__childComponents[comp.key]?.$el === comp.$el) {
+          if (this.__childComponents[comp.key]?.__rootEl === comp.__rootEl) {
             delete this.__childComponents[comp.key];
           }
         }
@@ -1674,6 +1681,10 @@ const Tetra = {
           const data = {
             // Alpine writes properties that a nested component does not have into the
             // outermost one. So each component needs its own copy of these.
+            // $el and $root depend on the element that calls a method, __rootEl does not.
+            __rootEl: null,
+            // The last file of each property that was sent to the server
+            __sentFiles: {},
             component_id: null,
             _parent: null,
             __bindings: null,
@@ -1721,10 +1732,15 @@ const Tetra = {
     });
   },
 
-  getStateWithChildren(component) {
+  getStateWithChildren(component, isChild = false) {
     const data = {}
     component.__serverProperties.forEach((key) => {
-      data[key] = component[key]
+      const value = component[key];
+      // Only the called component uploads its files. For the server, a missing property
+      // is unchanged.
+      if (isChild && value instanceof File) return;
+      // An emptied file input returns undefined, which JSON does not have
+      data[key] = value === undefined && key in component.__sentFiles ? null : value;
     })
     if (component.__serverStores) {
       data["__serverStores"] = component.__serverStores;
@@ -1736,7 +1752,7 @@ const Tetra = {
     }
     for (const key in component.__childComponents) {
       const comp = component.__childComponents[key];
-      r.children.push(Tetra.getStateWithChildren(comp));
+      r.children.push(Tetra.getStateWithChildren(comp, true));
     }
     return r;
   },
@@ -1812,7 +1828,7 @@ const Tetra = {
       if (cd?.startsWith("attachment")) {
         const a = document.createElement('a')
         a.href = URL.createObjectURL(await response.blob())
-        a.download = this.getFilenameFromContentDisposition(cd)
+        a.download = this.getFilenameFromContentDisposition(cd) || ''
         a.click()
         a.remove()
         return;
@@ -1957,6 +1973,44 @@ const Tetra = {
     }
   },
 
+  /** Returns the options of `fetch()` for a method call, including the files of its state. */
+  makeFetchPayload(requestEnvelope, component = null) {
+    const fetchPayload = {
+      method: 'POST',
+      headers: {
+        'T-Request': "true",
+        'T-Current-URL': document.location.href,
+        'X-CSRFToken': window.__tetra_csrfToken,
+      },
+      mode: 'same-origin',
+    };
+    const state = {...requestEnvelope.payload.state};
+    const formData = new FormData();
+    let hasFiles = false;
+    for (const [key, value] of Object.entries(state)) {
+      // TODO: handle multi-file uploads
+      if (value instanceof File) {
+        hasFiles = true;
+        // JSON can't contain a file, so it is sent separately
+        state[key] = {};
+        formData.append(key, value);
+        if (component) component.__sentFiles[key] = value;
+        // TODO: prevent re-uploading of files that are already uploaded.
+      }
+    }
+    const body = Tetra.jsonEncode({
+      ...requestEnvelope, payload: {...requestEnvelope.payload, state}
+    });
+    if (hasFiles) {
+      formData.append('tetra_payload', body);
+      fetchPayload.body = formData;
+    } else {
+      fetchPayload.body = body;
+      fetchPayload.headers['Content-Type'] = 'application/json';
+    }
+    return fetchPayload;
+  },
+
   async callServerMethod(component, methodName, args, componentMetadata) {
     const requestId = Math.random().toString(36).substring(2, 15);
     const triggerEl = component.$event ? component.$event.target : component.$el;
@@ -2000,7 +2054,7 @@ const Tetra = {
       id: requestId,
       type: "call",
       payload: {
-        component_id: component.$el.getAttribute('tetra-component-id'),
+        component_id: component.component_id,
         method: methodName,
         args: component_state.args,
         state: component_state.data,
@@ -2013,39 +2067,7 @@ const Tetra = {
       }
     };
 
-    let fetchPayload = {
-      method: 'POST',
-      headers: {
-        'T-Request': "true",
-        'T-Current-URL': document.location.href,
-        'X-CSRFToken': window.__tetra_csrfToken,
-      },
-      mode: 'same-origin',
-    }
-
-    let formData = new FormData();
-    let hasFiles = false;
-    for(const [key, value] of Object.entries(component_state.data)){
-      // TODO: handle multi-file uploads
-      if (value instanceof File) {
-        hasFiles = true;
-        // A file is not uploaded anyway, as the browser automatically deletes the data if submitted within a JSON.
-        // On the server, only an empty {} will arrive, so we can set it to {} anyway.
-        // In the protocol, we keep the original state, but when sending we might need to adjust.
-        requestEnvelope.payload.state[key] = {};
-        formData.append(key, value);
-        // TODO: prevent re-uploading of files that are already uploaded.
-      }
-    }
-
-    // check if FormData has *any* entry - and if not, send JSON request
-    if (hasFiles) {
-      formData.append('tetra_payload', Tetra.jsonEncode(requestEnvelope));
-      fetchPayload.body = formData;
-    } else {
-      fetchPayload.body = Tetra.jsonEncode(requestEnvelope)
-      fetchPayload.headers['Content-Type'] = 'application/json'
-    }
+    const fetchPayload = Tetra.makeFetchPayload(requestEnvelope, component);
 
     component.$dispatch('tetra:before-request', {
       component: component,

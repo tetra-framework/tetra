@@ -1,5 +1,6 @@
 import re
 import logging
+from urllib.parse import quote
 from typing import Optional, Union, List, Dict, Any, TYPE_CHECKING
 from dataclasses import dataclass, field
 
@@ -219,6 +220,33 @@ class Route:
             pass
 
         return None
+
+    def reverse(self, **kwargs) -> str:
+        """Returns the path of this route, without a leading slash.
+
+        Raises:
+            ValueError: If the pattern contains a parameter that is not in `kwargs`, or if
+                it is a regular expression.
+        """
+        pattern = self._url_pattern.pattern
+        if not isinstance(pattern, RoutePattern):
+            if re.search(r"[\\()[\]{}?+*|]", str(pattern)):
+                raise ValueError(
+                    f"Route '{self.name}' has the regular expression '{pattern}', which "
+                    f"cannot be reversed. Use a path like 'user/<int:id>/'."
+                )
+            return str(pattern).removeprefix("^").removesuffix("$")
+
+        def get_value(match) -> str:
+            name = match["name"]
+            if name not in kwargs:
+                raise ValueError(
+                    f"Route '{self.name}' ('{pattern}') needs the parameter '{name}', got: "
+                    f"{', '.join(kwargs) or 'none'}."
+                )
+            return quote(pattern.converters[name].to_url(kwargs[name]), safe="/~:@!$&'()*+,;=")
+
+        return re.sub(r"<(?:[^>:]+:)?(?P<name>[^>]+)>", get_value, str(pattern))
 
     def match_prefix(self, path: str) -> Optional[tuple[str, str, Dict[str, Any]]]:
         """

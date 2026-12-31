@@ -196,8 +196,8 @@ def _component_method(request) -> HttpResponse:
 
     # Handle special _refresh method by just rendering the component
     if is_refresh:
-        # Keep the client's own data. The children are rendered from scratch, as their
-        # arguments may have changed.
+        # Keep the data that the user has entered, also in the child components
+        component._loaded_children_state = component_state["children"]
         html = component.render(mode=RenderDataMode.UPDATE)
         response_data = {
             "protocol": "tetra-1.0",

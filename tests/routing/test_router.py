@@ -1,8 +1,8 @@
 import pytest
 from django.test import RequestFactory
-from tetra import Library, Component
+from tetra import Library, Component, public
 from tetra.components.default.router import Router
-from tetra.router import route, reverse, reverse_lazy
+from tetra.router import re_path, route, reverse, reverse_lazy
 from tetra.middleware import TetraDetails
 from tetra.state import encode_component
 from tetra.utils import from_json, to_json
@@ -276,7 +276,7 @@ def test_link_active_class_binding():
     # Should have Alpine.js binding for active class using route store
     assert ":class=" in html
     assert "'active'" in html
-    assert "$store.route.path" in html
+    assert "$store.route.isActive" in html
 
 
 def test_link_click_prevention():
@@ -440,6 +440,17 @@ def test_delegated_router_child_bp():
 
 
 # ===== Router.reverse() tests =====
+
+
+def test_reverse_any_converter_and_missing_parameters():
+    """Unknown converters and missing parameters returned the pattern itself."""
+    item = route("item/<slug>/<path:rest>/", "x.y", name="item")
+    assert item.reverse(slug="a b", rest="c/d") == "item/a%20b/c/d/"
+    assert route("", "x.y").reverse() == ""
+    with pytest.raises(ValueError, match="needs the parameter 'rest', got: slug"):
+        item.reverse(slug="a")
+    with pytest.raises(ValueError, match="cannot be reversed"):
+        re_path(r"^user/(?P<id>\d+)/$", "x.y", name="user").reverse(id=1)
 
 
 @library.register
@@ -968,3 +979,49 @@ def test_resumed_nested_router_keeps_its_route(monkeypatch):
     assert resumed.is_root_router is False
     assert resumed.current_component == nested.current_component != ""
     assert resumed.url_params == {"patient_id": "600"}
+
+
+# ===== Routed components =====
+
+
+@library.register
+class RoutedUser(Component):
+    user_id: int = 0
+    mode: str = ""
+    template = "<div>{{ user_id }}</div>"
+
+    def load(self, mode="", *args, **kwargs):
+        self.mode = mode
+        self.user_id = self.request.tetra.route_params.get("id", 0)
+
+    @public
+    def hit(self):
+        return self.user_id
+
+
+@library.register
+class PluginRouter(Router):
+    """Its routes do not come from the `routes` attribute."""
+
+    template = "<div>{% router_view %}</div>"
+
+    @classmethod
+    def get_routes(cls):
+        return [route("user/<int:id>/", RoutedUser, name="plugin-user", mode="full")]
+
+
+def test_routed_component_keeps_its_route_parameters():
+    request = _get_request("/user/123/")
+    router = PluginRouter(request)
+    assert router._matched_component == "test_router.RoutedUser"
+    assert router._matched_kwargs == {"mode": "full"}
+    assert reverse("plugin-user", id=5) == "user/5/"
+    router.render()
+
+    component = RoutedUser(request, mode="full")
+    state = {"encrypted": encode_component(component), "data": {}}
+    # A method call has no router
+    call = _get_request("/user/123/")
+    call.session = request.session
+    component = RoutedUser.from_state(state, call)
+    assert (component.user_id, component.mode) == (123, "full")

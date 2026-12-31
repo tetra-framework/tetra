@@ -291,7 +291,8 @@ AppRouter layout
 
 ### Route Helper Functions
 
-- `route(pattern, component, children=None, delegate=False)` - Create a route with Django's path syntax
+- `route(pattern, component, children=None, delegate=False, **kwargs)` - Create a route with Django's path syntax. The `kwargs` are
+  passed to the `load()` method of the component
 - `path(pattern, component, routes=None)` - Alias for `route()`
 - `re_path(pattern, component, routes=None)` - Create a route with regex pattern
 - `include(routes)` - Include a list of routes (for readability)
@@ -444,6 +445,8 @@ url = AppRouter.reverse("patient-detail", patient_id=123)
 lazy_url = AppRouter.reverse_lazy("home")
 ```
 
+A `ValueError` is raised if an URL parameter is missing. Routes with a regular expression can't be reversed.
+
 **Note:** Tetra routes are separate from Django's `urlpatterns`. Django's `reverse()` function cannot resolve Tetra routes. Use `tetra.router.reverse()` instead for component routing.
 
 ## `Link` Component
@@ -468,7 +471,7 @@ Or using slots for the label:
 
 - `to`: The target URL path.
 - `label`: The text to display inside the link.
-- `active_class`: The CSS class to apply when the current path matches the link's `to` path. Defaults to `"active"`.
+- `active_class`: The CSS class to apply when the current path matches the link's `to` path. If `to` has a query (`/list/?page=2`), it must match too. Defaults to `"active"`.
 - other HTML tags can be added via the `attrs:` keyword: `{% Link to="/" attrs: class="nav-link" / %}`
 
 The `Link` component automatically applies the `active_class` (default: "active")  when the current component matches the `to` path.

@@ -706,6 +706,7 @@ class RouterViewNode(template.Node):
             return component_class.as_tag(
                 request,
                 _context=resolved_context,
+                **context.get("_route_kwargs", {}),
             )
         except Exception as e:
             logger.error(
