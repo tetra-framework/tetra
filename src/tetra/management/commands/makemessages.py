@@ -6,6 +6,7 @@ from django.core.management.commands.makemessages import (
     BuildFile,
 )
 from django.utils.functional import cached_property
+from django.utils.translation.template import templatize
 
 
 def mark_for_translation(s):
@@ -16,73 +17,76 @@ def mark_for_translation(s):
 
 
 class TetraBuildFile(BuildFile):
+    """A Python file, which may contain components with inline templates.
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.inline_templates: dict[int, str] = {}
+    xgettext gets a copy of the file, in which the templates are replaced with Python code
+    that contains their translatable strings. So the strings of the Python code around them
+    are found too, and the line numbers stay the same.
+    """
+
+    @cached_property
+    def inline_templates(self) -> list[ast.Constant]:
+        """The strings that are assigned to `template` in the body of a class."""
+        if (
+            self.domain != "django"
+            or not self.translatable.file.endswith(".py")
+            or not (
+                self.translatable.file == "components.py"
+                or "components" in self.translatable.dirpath
+            )
+        ):
+            return []
+        with open(self.path, encoding="utf-8") as file:
+            content = file.read()
+        try:
+            tree = ast.parse(content)
+        except (SyntaxError, SyntaxWarning):
+            return []
+
+        templates = []
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ClassDef):
+                continue
+            for stmt in node.body:
+                if isinstance(stmt, ast.Assign):
+                    targets = stmt.targets
+                elif isinstance(stmt, ast.AnnAssign):
+                    targets = [stmt.target]
+                else:
+                    continue
+                if (
+                    any(isinstance(t, ast.Name) and t.id == "template" for t in targets)
+                    and isinstance(stmt.value, ast.Constant)
+                    and isinstance(stmt.value.value, str)
+                ):
+                    templates.append(stmt.value)
+        return templates
 
     @cached_property
     def is_templatized(self):
-        if self.domain == "django":
-            file_ext = os.path.splitext(self.translatable.file)[1]
-            if file_ext == ".py" and (
-                self.translatable.file == "components.py"
-                or "components" in self.translatable.dirpath
-            ):
-                # FIXME: find a proper way to quickly find out if this file contains
-                #  Tetra components.
-                with open(self.translatable.path, "r") as file:
-                    content = file.read()
-                    try:
-                        tree = ast.parse(content)
-                        for node in ast.walk(tree):
-                            if not isinstance(node, ast.ClassDef):
-                                continue
-                            has_component_base = False
-                            # FIXME: use better way to find out if this is a
-                            #  Tetra component
-                            # it could be "tetra.components.Component", or
-                            # "tetra.Component", or a custom "FooComponent" named
-                            # in another way. We just check for the
-                            # name ending in "Component" which is a bit dull...
-                            for base in node.bases:
-                                if isinstance(base, ast.Name) and base.id.endswith(
-                                    "Component"
-                                ):
-                                    has_component_base = True
-                            if has_component_base:
-                                for stmt in node.body:
-                                    targets = []
-                                    if isinstance(stmt, ast.Assign):
-                                        targets = stmt.targets
-                                    elif isinstance(stmt, ast.AnnAssign):
-                                        targets = [stmt.target]
-                                    for target in targets:
-                                        if (
-                                            isinstance(target, ast.Name)
-                                            and target.id == "template"
-                                            and isinstance(stmt.value, ast.Constant)
-                                            and isinstance(stmt.value.value, str)
-                                        ):
-                                            # stmt.value.value now is the
-                                            # template html string which may
-                                            # contain translatable strings
-                                            self.inline_templates[target.lineno] = (
-                                                stmt.value.value
-                                            )
-                                            # if there is at least one
-                                            # template in the component,
-                                            # consider the component file
-                                            # templatized.
-                                            return True
+        return bool(self.inline_templates) or super().is_templatized
 
-                    except (SyntaxError, SyntaxWarning):
-                        # in case of syntax errors/warnings, just ignore this file
-                        return False
-        return super().is_templatized
+    def preprocess(self):
+        if not self.inline_templates:
+            return super().preprocess()
 
-    def __repr_(self):
-        return "<%s: %s>" % (self.__class__.__name__, self.translatable.path)
+        with open(self.path, encoding="utf-8") as file:
+            # The positions of `ast` count bytes
+            lines = [line.encode() for line in file.readlines()]
+        # From the last to the first, so that the positions stay valid
+        for node in sorted(self.inline_templates, key=lambda n: n.lineno, reverse=True):
+            code = templatize(node.value, origin=self.path)
+            start, end = node.lineno - 1, node.end_lineno - 1
+            # Keep the number of lines, e.g. if the string contains an escaped newline
+            missing = (end - start) - code.count("\n")
+            lines[start : end + 1] = [
+                lines[start][: node.col_offset]
+                + code.encode()
+                + b"\n" * max(missing, 0)
+                + lines[end][node.end_col_offset :]
+            ]
+        with open(self.work_path, "wb") as file:
+            file.write(b"".join(lines))
 
 
 class Command(MakeMessagesCommand):
