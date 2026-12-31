@@ -90,7 +90,7 @@ class RouteRegistry:
 
         router_class, route_obj = result
         # Use the router's reverse logic
-        return router_class._reverse_route(route_obj, **kwargs)
+        return router_class.reverse(route_obj.name, **kwargs)
 
     def reverse_lazy(self, name: str, **kwargs):
         """Lazy version of reverse()."""
@@ -492,7 +492,9 @@ def router_urls(
     handle both the base path and all subpaths for client-side routing with SSR.
 
     Args:
-        base_path: The base URL path where the router is mounted (e.g., '', 'app/', 'users/')
+        base_path: The base URL path where the router is mounted (e.g., '', 'app/', 'users/').
+            The routes match the full URL path, so they must contain the base path too,
+            e.g. route("app/about/", About).
         router_class: The Router component class that handles routing
         template_name: Optional Django base template that wraps the router component
         name: Optional URL pattern name

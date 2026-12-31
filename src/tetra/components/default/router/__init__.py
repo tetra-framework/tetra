@@ -4,7 +4,12 @@ import logging
 from django.utils.functional import lazy
 
 from tetra import Component, public
-from tetra.router import Route, _route_registry, NestedRoute
+from tetra.router import (
+    NestedRoute,
+    Route,
+    _route_registry,
+    ensure_trailing_slash,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +60,10 @@ class Router(Component):
     _matched_component: str = ""
     _consumed_path: str = ""
     _remaining_path: str = ""
+
+    # Set for nested routers: the path that the parent routers consumed, and their URL
+    # parameters. This is saved with the state, as there is no parent on a method call.
+    _parent_route: Optional[dict[str, Any]] = None
 
     # URL parameters of the matched route. Deliberately not public: client state
     # is applied after load() and must never override the matched route's params.
@@ -220,35 +229,34 @@ class Router(Component):
     # Child Router components will receive these through _context parameter.
     _extra_context = []
 
+    def _call_load(self, *args, **kwargs):
+        # Only the parent router provides the remaining path. This must be done before
+        # load(), as attributes that are set there are not saved.
+        if self._context and "_remaining_path" in self._context:
+            path = ensure_trailing_slash(self._browser_path())
+            self._parent_route = {
+                "consumed": path.removesuffix(self._context["_remaining_path"]),
+                "url_params": dict(self._context.get("url_params") or {}),
+            }
+        super()._call_load(*args, **kwargs)
+
+    def _browser_path(self) -> str:
+        return self.request.tetra.current_url_path or self.request.path
+
     def load(self, *args, **kwargs):
-        # Ensure url_params is initialized
-        if not hasattr(self, "url_params") or self.url_params is None:
-            self.url_params = {}
-
-        # Detect if this is a nested (child) router
-        is_nested = (
-            hasattr(self, "_context")
-            and self._context
-            and "_remaining_path" in self._context
-        )
-
-        if is_nested:
-            # Nested routers are passive — they don't watch the route store in JS.
-            self.is_root_router = False
-            path_to_match = self._context["_remaining_path"]
-
-            # Merge parent url_params
-            parent_params = self._context.get("url_params", {})
-            if parent_params and isinstance(parent_params, dict):
-                self.url_params = {**parent_params, **self.url_params}
-        else:
-            # Root router: use browser URL as source of truth
-            self.is_root_router = True
-            path_to_match = self.request.tetra.current_url_path or self.request.path
+        # Nested routers are passive — they don't watch the route store in JS.
+        self.is_root_router = self._parent_route is None
 
         # Always re-match routes. The path may have changed since the last render
         # (e.g. client-side navigation triggered _updateHtml on the root router).
-        self.navigate(path_to_match, push=False)
+        self.current_path = self._own_path(self._browser_path())
+        self._apply_route(self.current_path)
+
+    def _own_path(self, path: str) -> str:
+        """Returns the part of the path that this router is responsible for."""
+        if self._parent_route is None:
+            return path
+        return ensure_trailing_slash(path).removeprefix(self._parent_route["consumed"])
 
     def get_context_data(self, **kwargs):
         """
@@ -281,33 +289,19 @@ class Router(Component):
         # This ensures route matching uses the correct path
         self.request.tetra.set_url_path(path)
 
-        # Use browser URL as source of truth for routing
-        path_to_match = self.request.tetra.current_url_path or path
+        self._apply_route(self._own_path(self._browser_path()))
 
-        # If this is a nested router, only match against remaining path
-        if (
-            hasattr(self, "_context")
-            and self._context
-            and "_remaining_path" in self._context
-        ):
-            path_to_match = self._context["_remaining_path"]
-
-        result = self._match_route(path_to_match)
+    def _apply_route(self, path: str) -> None:
+        """Selects the component and the URL parameters for the given path."""
+        result = self._match_route(path)
 
         if result:
             component_name, url_params = result
             self._matched_component = component_name
 
-            # Merge with parent url_params if this is a nested router
-            if hasattr(self, "_context") and self._context:
-                parent_params = self._context.get("url_params", {})
-                if parent_params and isinstance(parent_params, dict):
-                    # Merge parent params with current params (current takes precedence)
-                    self.url_params = {**parent_params, **url_params}
-                else:
-                    self.url_params = url_params
-            else:
-                self.url_params = url_params
+            # Merge with the parent's url_params, own parameters take precedence
+            parent_params = self._parent_route["url_params"] if self._parent_route else {}
+            self.url_params = {**parent_params, **url_params}
 
             # Store in request.tetra for all components to access
             # Also merge with existing params to preserve parent router params

@@ -10,11 +10,10 @@ class Redirect(Component):
 
     to: str = ""
 
-    template: django_html = "<div></div>"
+    # Replace the history entry, else the back button would lead to the redirect again.
+    template: django_html = """
+    <div x-init="Tetra.navigate('{{ to|escapejs }}', true)"></div>
+    """
 
     def load(self, to: str, *args, **kwargs):
         self.to = to
-
-    def render(self, *args, **kwargs):
-        self.client._dispatch("tetra:navigate", {"path": self.to})
-        return super().render(*args, **kwargs)

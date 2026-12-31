@@ -475,7 +475,8 @@ The `Link` component automatically applies the `active_class` (default: "active"
 
 ## `Redirect` Component
 
-The `Redirect` component triggers a navigation to a specified path as soon as it is rendered. This is useful for conditional redirects within your component logic.
+The `Redirect` component triggers a navigation to a specified path as soon as it is rendered. This is useful for conditional redirects within your component logic. It replaces the current history entry, so the back
+button does not lead to the redirecting page again.
 
 ### Usage
 

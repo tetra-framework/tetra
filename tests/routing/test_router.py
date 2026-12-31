@@ -945,3 +945,26 @@ def test_client_cannot_override_matched_url_params():
     assert resumed.url_params == {"patient_id": 123}
     assert resumed.request.tetra.route_params == {"patient_id": 123}
 
+
+def test_global_reverse_of_nested_route_contains_the_parent():
+    assert reverse("patient-bp", patient_id=5) == "patient/5/bp/"
+
+
+def test_resumed_nested_router_keeps_its_route(monkeypatch):
+    """On a method call, there is no parent router that provides the remaining path."""
+    request = _get_request("/patient/600/bp/")
+    routers = []
+    monkeypatch.setattr(
+        PatientRouter,
+        "render",
+        lambda self, **kwargs: routers.append(self) or "",
+    )
+    DelegatedRouter(request).render()
+    (nested,) = routers
+    assert request.tetra.current_url_path == "/patient/600/bp/"
+
+    state = {"encrypted": encode_component(nested), "data": {}}
+    resumed = PatientRouter.from_state(state, request)
+    assert resumed.is_root_router is False
+    assert resumed.current_component == nested.current_component != ""
+    assert resumed.url_params == {"patient_id": "600"}
