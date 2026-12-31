@@ -15,6 +15,7 @@ from django.utils.safestring import mark_safe, SafeString
 
 from ..exceptions import ComponentError, ComponentNotFound
 from ..component_register import resolve_component
+from ..components.base import get_url_context
 from ..utils import remove_surrounding_quotes
 
 logger = logging.getLogger(__name__)
@@ -374,21 +375,7 @@ class ComponentNode(template.Node):
                 resolved_context.update(ctx)
 
         # add "tetra" helper object to the context
-        resolved_context["tetra"] = {
-            "current_url": (
-                request.tetra.current_url
-                if request.tetra
-                else request.build_absolute_uri()
-            ),
-            "current_url_path": (
-                request.tetra.current_url_path if request.tetra else request.path
-            ),
-            "current_url_full_path": (
-                request.tetra.current_url_full_path
-                if request.tetra
-                else request.get_full_path()
-            ),
-        }
+        resolved_context["tetra"] = get_url_context(request)
 
         if self.context_args != ALL_CONTEXT:
             # update context with the explicitly given params. This may not

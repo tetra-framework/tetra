@@ -144,14 +144,7 @@ class TetraDetails:
             split.scheme == self.request.scheme
             and split.netloc == self.request.get_host()
         ):
-            self._url = str(urlunsplit(split._replace(path=path)))
-            # Invalidate cached properties that depend on URL
-            if hasattr(self, 'current_url_path'):
-                delattr(self, 'current_url_path')
-            if hasattr(self, 'current_url_full_path'):
-                delattr(self, 'current_url_full_path')
-            if hasattr(self, 'current_url'):
-                delattr(self, 'current_url')
+            self.set_url(str(urlunsplit(split._replace(path=path))))
 
     @property
     def route_params(self) -> dict:
@@ -193,10 +186,20 @@ class TetraDetails:
         should be reflected in the request.tetra object.
         """
         self._url = url
+        # Invalidate cached properties that depend on the URL
+        for name in (
+            "current_url",
+            "current_url_abs_path",
+            "current_url_full_path",
+            "current_url_path",
+            "url_query_params",
+        ):
+            self.__dict__.pop(name, None)
 
     def set_url_query_param(self, param, value):
-        """Set/replace a query parameter of the current URL in the browser,
-        as a QueryDict.
+        """Set/replace a query parameter of the current URL in the browser.
+
+        If the value is None, the parameter is removed.
         """
         split = urlsplit(self._url)
         if (
@@ -204,9 +207,12 @@ class TetraDetails:
             and split.netloc == self.request.get_host()
         ):
             query_dict = QueryDict(split.query, mutable=True)
-            query_dict[param] = value
+            if value is None:
+                query_dict.pop(param, None)
+            else:
+                query_dict[param] = value
             # replace the params in the split url
-            self._url = str(urlunsplit(split._replace(query=query_dict.urlencode())))
+            self.set_url(str(urlunsplit(split._replace(query=query_dict.urlencode()))))
 
 
 class TetraMiddleware:

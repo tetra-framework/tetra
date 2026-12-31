@@ -9,10 +9,12 @@ class Link(BasicComponent):
     """
 
     to: str = ""
+    label: str = ""
     active_class: str = "active"
 
-    def load(self, to="#", active_class="active", *args, **kwargs):
+    def load(self, to="#", active_class="active", label="", *args, **kwargs):
         self.to = to
+        self.label = label
         self.active_class = active_class
 
     # @public(update=False)

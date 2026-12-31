@@ -14,6 +14,7 @@ import re
 import itertools
 from weakref import WeakKeyDictionary
 from functools import wraps
+from collections.abc import Iterable
 from threading import local
 
 from django import forms
@@ -862,6 +863,9 @@ class BasicComponent:
             context = self._context
         else:
             context = RequestContext(self.request, self._context, [i18n])
+        if "tetra" not in context:
+            # After a method call, there is no component tag that provides it
+            context["tetra"] = get_url_context(self.request)
         self._add_self_attrs_to_context(context)
         context.update(kwargs)
         return context
@@ -1058,6 +1062,22 @@ public = _PublicFactory()
 tracing_component_load = WeakKeyDictionary()
 
 
+def get_url_context(request) -> dict[str, str | None]:
+    """Returns the `tetra` template variable."""
+    details = getattr(request, "tetra", None)
+    if details:
+        return {
+            "current_url": details.current_url,
+            "current_url_path": details.current_url_path,
+            "current_url_full_path": details.current_url_full_path,
+        }
+    return {
+        "current_url": request.build_absolute_uri(),
+        "current_url_path": request.path,
+        "current_url_full_path": request.get_full_path(),
+    }
+
+
 def used_library_urls(request) -> dict[str, list[str]]:
     """Returns the assets that the client needs for the components of this request."""
     libs = {component._library for component in request.tetra_components_used}
@@ -1075,6 +1095,41 @@ def is_subclass_of(hint, target_class) -> bool:
     if origin is UnionType or origin is Union:
         return any(is_subclass_of(arg, target_class) for arg in get_args(hint))
     return False
+
+
+def _restore_client_type(value: Any, hint: Any, current: Any) -> Any:
+    """Restores types that JavaScript doesn't have: date, time, and Decimal.
+
+    Args:
+        value: The value from the client
+        hint: The type annotation of the attribute
+        current: The value before the update, which gives the type without annotation
+    """
+    if hint is NoneType:
+        hint = type(current)
+    # A datetime is a date too, so check it first
+    temporal_type = next(
+        (cls for cls in (datetime, date, time) if is_subclass_of(hint, cls)), None
+    )
+    if temporal_type and isinstance(value, str):
+        # e.g. from <input type="date">
+        try:
+            return temporal_type.fromisoformat(value)
+        except ValueError:
+            return value
+    if isinstance(value, datetime):
+        if temporal_type is date:
+            return value.date()
+        if temporal_type is time:
+            return value.time()
+    elif (
+        is_subclass_of(hint, Decimal)
+        and isinstance(value, (str, int, float))
+        and not isinstance(value, bool)
+        and re.fullmatch(r"-?[0-9]+(\.[0-9]+)?", str(value))
+    ):
+        return Decimal(str(value))
+    return value
 
 
 def _init_component_class(cls) -> None:
@@ -1543,6 +1598,11 @@ class Component(BasicComponent):
                     # so just skip it
                     continue
 
+            else:
+                state_value = component._restore_client_type(
+                    key, state_value, AttributeType
+                )
+
             component._set_client_value(key, state_value)
 
         component._is_resumed_from_state = True
@@ -1716,6 +1776,9 @@ class Component(BasicComponent):
             if not isinstance(value, File):
                 tracing_component_load[self].add(item)
         return super().__setattr__(item, value)
+
+    def _restore_client_type(self, name, value, hint) -> Any:
+        return _restore_client_type(value, hint, getattr(self, name, None))
 
     def _set_client_value(self, name, value) -> None:
         """Sets a public attribute to a value that comes from the client."""
@@ -1997,7 +2060,13 @@ class Component(BasicComponent):
 
             # if the response is a FileResponse, we directly return the result.
             if isinstance(result, FileResponse):
-                result.as_attachment = True
+                # The client only downloads attachments. FileResponse has already set
+                # the header, so changing `as_attachment` would have no effect.
+                disposition = result.headers.get("Content-Disposition", "")
+                if not disposition.startswith("attachment"):
+                    result.headers["Content-Disposition"] = (
+                        "attachment" + disposition.removeprefix("inline")
+                    )
                 return result
             else:
                 # Collect Django messages
@@ -2057,6 +2126,14 @@ class Component(BasicComponent):
 _init_component_class(Component)
 Component._name = None
 Component._library = None
+
+
+def _get_attribute_value(field, initial) -> Any:
+    """Returns the initial value of a form field as value for the component attribute."""
+    if isinstance(field, (ModelMultipleChoiceField, forms.MultipleChoiceField)):
+        # Alpine only collects multiple values if the attribute is a list.
+        return _get_pks(initial) if isinstance(initial, (list, tuple)) else []
+    return initial
 
 
 def get_python_type_from_form_field(field, initial) -> type:
@@ -2157,14 +2234,9 @@ class FormComponent(Component):
         form_class = cls.__dict__.get("form_class", None)
         if form_class:
             for field_name, field in form_class.base_fields.items():
-                initial = field.initial
-                if isinstance(
-                    field, (ModelMultipleChoiceField, forms.MultipleChoiceField)
-                ):
-                    # Alpine only collects multiple values if the attribute is a list.
-                    initial = (
-                        _get_pks(initial) if isinstance(initial, (list, tuple)) else []
-                    )
+                # A callable must be called for each instance, see _set_callable_initials()
+                initial = None if callable(field.initial) else field.initial
+                initial = _get_attribute_value(field, initial)
                 # Try to read the type of the component attribute from the form field.
                 python_type = get_python_type_from_form_field(field, initial)
                 # Form fields should always be Optional because they can be None
@@ -2174,6 +2246,26 @@ class FormComponent(Component):
                 setattr(cls, field_name, public(initial))
                 cls.__annotations__[field_name] = python_type
         super().__init_subclass__(**kwargs)
+
+    def _copy_mutable_defaults(self) -> None:
+        if self.form_class:
+            self._set_callable_initials(
+                name for name in self.form_class.base_fields if name not in self.__dict__
+            )
+        super()._copy_mutable_defaults()
+
+    def _restore_client_type(self, name, value, hint) -> Any:
+        # The form field parses text itself, maybe in a localized format
+        if isinstance(value, str) and name in self.form_class.base_fields:
+            return value
+        return super()._restore_client_type(name, value, hint)
+
+    def _set_callable_initials(self, names: Iterable[str]) -> None:
+        """Sets the given form fields if their initial value is a callable."""
+        for name in names:
+            field = self.form_class.base_fields[name]
+            if callable(field.initial):
+                setattr(self, name, _get_attribute_value(field, field.initial()))
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -2365,6 +2457,7 @@ class FormComponent(Component):
         self.form_submitted = False
         for name in self.form_class.base_fields:
             setattr(self, name, deepcopy(getattr(type(self), name)))
+        self._set_callable_initials(self.form_class.base_fields)
 
         # third, call load() again to apply the initial values meant by the component
         self._recall_load()

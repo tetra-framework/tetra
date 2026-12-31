@@ -474,3 +474,26 @@ def test_unified_protocol_error_handling(rf):
         assert resp_data["error"]["message"] == (
             "The server could not process the request."
         )
+
+
+def test_url_changes_reach_all_url_properties(request_factory):
+    request = request_factory.get(
+        "/",
+        HTTP_T_REQUEST="true",
+        HTTP_T_CURRENT_URL="http://testserver/foo?tab=main",
+    )
+    details = TetraDetails(request)
+    assert details.current_url_full_path == "/foo?tab=main"
+    assert details.url_query_params["tab"] == "main"
+
+    details.set_url_query_param("q", "23")
+    assert details.current_url_full_path == "/foo?tab=main&q=23"
+    assert details.url_query_params["q"] == "23"
+
+    details.set_url_query_param("tab", None)
+    details.set_url_query_param("missing", None)
+    assert details.current_url == "http://testserver/foo?q=23"
+
+    details.set_url("http://testserver/bar")
+    assert details.current_url_path == "/bar"
+    assert "q" not in details.url_query_params

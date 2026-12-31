@@ -3,5 +3,5 @@
    @click.prevent="Tetra.navigate('{{ to|escapejs }}')"
    :class="{ '{{ active_class|escapejs }}': $store.route.path === '{{ to|escapejs }}' }"
 >
-    {% slot default %}{% endslot %}
+    {% slot default %}{{ label }}{% endslot %}
 </a>
