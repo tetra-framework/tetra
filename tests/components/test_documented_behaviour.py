@@ -143,3 +143,98 @@ def test_link(tetra_request, tag, href, text):
     )
     assert f'href="{href}"' in html
     assert text in html
+
+
+@lib.register
+class Watching(Component):
+    day: date | None = public(date(2024, 1, 1))
+    seen = ""
+    template = "<div></div>"
+
+    @public.watch("day").debounce(200)
+    def changed(self, value, old_value, attr):
+        self.seen = (value, old_value, attr)
+
+    @public
+    def save(self):
+        pass
+
+    @public
+    def replace(self, url):
+        self.replace_url(url)
+        self.seen = self.request.tetra.current_url_full_path
+
+
+def test_watcher_gets_the_type_of_the_attribute(tetra_request):
+    component = Watching(tetra_request)
+    tetra_request.tetra_components_used = set()
+    response = component._call_public_method(
+        tetra_request, "changed", [], "2024-02-02", date(2024, 1, 1), "day"
+    )
+    assert response.status_code == 200
+    assert component.seen == (date(2024, 2, 2), date(2024, 1, 1), "day")
+
+
+def test_cleared_date_can_be_rendered(tetra_request):
+    component = resume(Watching(tetra_request), tetra_request, day="")
+    assert component._render_data()["day"] == ""
+
+
+def test_replace_url(tetra_request):
+    tetra_request.tetra_components_used = set()
+    tetra_request.tetra.set_url("http://testserver/a/?x=1")
+    component = Watching(tetra_request)
+    response = component._call_public_method(tetra_request, "replace", [], "/b/?y=2")
+    callback = json.loads(response.content)["metadata"]["callbacks"][0]
+    assert callback["args"] == ["/b/?y=2", True]
+    assert component.seen == "/b/?y=2"
+
+
+def test_overridden_methods_are_registered_once():
+    class Child(Watching):
+        other = public("")
+
+        @public.watch("other")
+        def changed(self, value, old_value, attr):
+            pass
+
+    class Diamond(Child, Watching):
+        pass
+
+    for cls in (Child, Diamond):
+        methods = {method["name"]: method for method in cls._public_methods}
+        assert len(methods) == len(cls._public_methods)
+        assert methods["changed"] == {"name": "changed", "watch": ["other"]}
+        assert len(set(cls._public_properties)) == len(cls._public_properties)
+
+
+class LooseForm(forms.Form):
+    age = forms.IntegerField(required=False)
+    size = forms.TypedChoiceField(choices=[(1, "S"), (2, "L")], coerce=int, initial=1)
+    data = forms.JSONField(initial=dict, required=False)
+
+
+@lib.register
+class LooseFormComponent(FormComponent):
+    form_class = LooseForm
+    template = "<div>{{ form.data }}{{ form.size }}</div>"
+
+
+@pytest.mark.parametrize(
+    "data, cleaned, errors",
+    [
+        ({}, {"age": None, "size": 1, "data": {}}, []),
+        ({"age": "", "size": "2"}, {"age": None, "size": 2, "data": {}}, []),
+        ({"age": "5", "data": '{"a": 1}'}, {"age": 5, "size": 1, "data": {"a": 1}}, []),
+        ({"age": "abc", "data": "{"}, {"size": 1}, ["age", "data"]),
+    ],
+)
+def test_form_validates_all_input(tetra_request, data, cleaned, errors):
+    tetra_request.tetra_components_used = set()
+    component = LooseFormComponent(tetra_request)
+    component._render_data()
+    component = resume(component, tetra_request, **data)
+    component.submit()
+    component.render()
+    assert component._form.cleaned_data == cleaned
+    assert list(component._form.errors) == errors

@@ -4,7 +4,7 @@ import pytest
 from django import forms
 from django.db import models
 
-from tetra import Library
+from tetra import Component, Library, public
 from tetra.components.base import FormComponent, ModelFormComponent
 from tetra.state import encode_component
 from tetra.utils import from_json, to_json
@@ -153,3 +153,38 @@ def test_values_outside_the_queryset_are_rejected(tetra_request, skills):
     )
     component.submit()
     assert set(component.form_errors) == {"skills"}
+
+
+def test_component_classes_can_be_inherited(tetra_request, worker, skills):
+    class Child(WorkerEditor):
+        template = "<div>child</div>"
+
+    class OnlyName(WorkerEditor):
+        model = Worker
+        fields = ["name"]
+
+    class AbstractEditor(ModelFormComponent):
+        __abstract__ = True
+        model = Worker
+        fields = ["main_skill"]
+
+    class Concrete(AbstractEditor):
+        template = "<div></div>"
+
+    assert Child.form_class is WorkerEditor.form_class
+    assert Child(tetra_request, object=worker).main_skill == skills[0]
+    assert list(OnlyName.form_class.base_fields) == ["name"]
+    assert list(Concrete.form_class.base_fields) == ["main_skill"]
+    assert Concrete(tetra_request, object=worker).main_skill == skills[0]
+
+
+@relation_lib.register
+class WorkerView(Component):
+    worker: Worker = public(None)
+    template = "<div></div>"
+
+
+def test_model_attribute_without_optional(tetra_request, worker):
+    assert WorkerView(tetra_request)._render_data()["worker"] is None
+    component = resume(WorkerView(tetra_request), tetra_request, worker=worker.pk)
+    assert component.worker == worker

@@ -1132,6 +1132,17 @@ def _restore_client_type(value: Any, hint: Any, current: Any) -> Any:
     return value
 
 
+def _delete_temp_file(file: NamedTemporaryUploadedFile) -> None:
+    """Deletes an uploaded file from the temporary directory."""
+    if file.file is None:
+        return
+    try:
+        os.remove(file.temporary_file_path())
+    except FileNotFoundError:
+        # file might be already deleted or moved by a successful form save.
+        pass
+
+
 def _init_component_class(cls) -> None:
     """Process ``@public`` decorated attrs and set component metadata on *cls*.
 
@@ -1140,13 +1151,13 @@ def _init_component_class(cls) -> None:
     ``Component.__init_subclass__`` for every subclass and once explicitly
     for ``Component`` itself right after its class body is evaluated.
     """
-    public_methods: list[dict[str, Any]] = list(
-        itertools.chain.from_iterable(
-            base._public_methods
-            for base in cls.__bases__
-            if hasattr(base, "_public_methods")
-        )
-    )
+    # Like in Python, the definition of the nearest class wins
+    public_methods: dict[str, dict[str, Any]] = {
+        method["name"]: method
+        for base in reversed(cls.__mro__[1:])
+        for method in base.__dict__.get("_public_methods", [])
+        if method["name"] in base.__dict__
+    }
     public_properties: list[str] = list(
         itertools.chain.from_iterable(
             base._public_properties
@@ -1194,7 +1205,7 @@ def _init_component_class(cls) -> None:
                             f"event_detail), but got {pcount}."
                         )
                     pub_met["event_subscriptions"] = attr_value._event_subscriptions
-                public_methods.append(pub_met)
+                public_methods[attr_name] = pub_met
             else:
                 public_properties.append(attr_name)
                 if attr_value._store_name:
@@ -1204,8 +1215,8 @@ def _init_component_class(cls) -> None:
                         store_path = f"{store_path}.{attr_name}"
                     public_stores[attr_name] = store_path
 
-    cls._public_methods = public_methods
-    cls._public_properties = public_properties
+    cls._public_methods = list(public_methods.values())
+    cls._public_properties = list(dict.fromkeys(public_properties))
     cls._public_stores = public_stores
 
     # Handle Pydantic model creation here, AFTER cls is created and fully populated.
@@ -1225,11 +1236,18 @@ def _init_component_class(cls) -> None:
                     hint = base.__annotations__[prop]
                     break
 
+            # The form validates its fields. Until then, they contain anything that the
+            # user has entered, e.g. an empty string for a number.
+            form_class = getattr(cls, "form_class", None)
+            if form_class and prop in form_class.base_fields:
+                if not is_subclass_of(hint, models.Model):
+                    hint = Any
+
             # Normalize the hint
             if hint is not Any:
                 try:
                     inner_hint = hint
-                    if get_origin(hint) is Union:
+                    if get_origin(hint) in (Union, UnionType):
                         args = get_args(hint)
                         if NoneType in args:
                             inner_hint = next(
@@ -1273,6 +1291,8 @@ def _init_component_class(cls) -> None:
                             default_value = default_value.obj
                         break
 
+            if default_value is None and hint is not Any:
+                hint = Optional[hint]
             public_fields[prop] = (hint, default_value)
 
         cls._StateModel = create_model(
@@ -1520,16 +1540,11 @@ class Component(BasicComponent):
 
         attribute_types = {}
         for key in cls._public_properties:
-            if key not in client_data:
-                continue
-            # try to get attribute type (from the class annotations created when the
-            # component was declared); search the full MRO so inherited annotations
-            # from parent component classes are found too.
-            attribute_types[key] = NoneType
-            for _klass in type(component).__mro__:
-                if hasattr(_klass, "__annotations__") and key in _klass.__annotations__:
-                    attribute_types[key] = _klass.__annotations__[key]
-                    break
+            if key in client_data:
+                attribute_types[key] = cls._get_attribute_type(key)
+            elif key in uploads:
+                # JSON has no `undefined`, which is the value of an emptied file input
+                component._remove_upload(key, uploads[key])
 
         # Set models last, in the order of the public properties: which objects are
         # allowed may depend on the other values (see DynamicFormMixin).
@@ -1594,8 +1609,9 @@ class Component(BasicComponent):
 
                 else:
                     # if there is no valid file in the request, it means the file was
-                    # not correctly uploaded or removed from the input field,
-                    # so just skip it
+                    # not correctly uploaded or removed from the input field
+                    if key in uploads:
+                        component._remove_upload(key, uploads[key])
                     continue
 
             else:
@@ -1609,6 +1625,25 @@ class Component(BasicComponent):
         component._resumed_from_state_data = component_state["data"]
         component.recalculate_attrs(component_method_finished=False)
         return component
+
+    @classmethod
+    def _get_attribute_type(cls, name) -> Any:
+        """Returns the type annotation of an attribute, or NoneType if there is none.
+
+        Searches the full MRO, so that annotations of parent classes are found too.
+        """
+        for klass in cls.__mro__:
+            if name in getattr(klass, "__annotations__", {}):
+                return klass.__annotations__[name]
+        return NoneType
+
+    def _remove_upload(self, name, file: NamedTemporaryUploadedFile) -> None:
+        """Removes a temporary file that the user has removed from the file input."""
+        self._temp_files.pop(name, None)
+        # load() may already have set another file, e.g. the saved one of a model
+        if getattr(self, name) is file:
+            self._set_client_value(name, None)
+        _delete_temp_file(file)
 
     @classmethod
     def _component_url(cls) -> str:
@@ -1826,15 +1861,11 @@ class Component(BasicComponent):
 
             # Normalize empty strings to None for enum types
             # This handles Django's convention where optional ChoiceFields submit ""
-            annotation = NoneType
-            for _klass in type(self).__mro__:
-                if hasattr(_klass, "__annotations__") and key in _klass.__annotations__:
-                    annotation = _klass.__annotations__[key]
-                    break
+            annotation = self._get_attribute_type(key)
             if value == "" and annotation is not NoneType:
                 # Check if the field is an Optional[Enum]
                 origin = get_origin(annotation)
-                if origin is Union:
+                if origin in (Union, UnionType):
                     args = get_args(annotation)
                     for arg in args:
                         if (
@@ -2030,7 +2061,7 @@ class Component(BasicComponent):
     def push_url(self, path: str) -> None:
         """Pushes a new URL path to the browser's history."""
         self.client._pushUrl(path)
-        self.request.tetra.set_url_path(path)
+        self.request.tetra.set_url(path)
 
     def update_search_param(self, param: str, value: str | int = None):
         """Updates a URL query parameter. Leaves alone tho other params, if any.
@@ -2045,8 +2076,24 @@ class Component(BasicComponent):
 
     def replace_url(self, url: str) -> None:
         """Replaces the current URL with a new one."""
-        self.client._pushUrl(url, replace=True)
+        self.client._pushUrl(url, True)
         self.request.tetra.set_url(url)
+
+    def _restore_watch_args(self, method_name, args) -> tuple:
+        """Gives `value` and `old_value` of a watcher the type of the attribute."""
+        is_watcher = any(
+            method["name"] == method_name and "watch" in method
+            for method in self._public_methods
+        )
+        if not is_watcher or len(args) != 3 or args[2] not in self._public_properties:
+            return args
+        value, old_value, name = args
+        hint = self._get_attribute_type(name)
+        return (
+            self._restore_client_type(name, value, hint),
+            self._restore_client_type(name, old_value, hint),
+            name,
+        )
 
     def _call_public_method(
         self, request, method_name, children_state, *args
@@ -2054,6 +2101,7 @@ class Component(BasicComponent):
         try:
             self._loaded_children_state = children_state
             self._callback_queue = CallbackList()
+            args = self._restore_watch_args(method_name, args)
             result = getattr(self, method_name)(*args)
             callbacks = self._callback_queue.serialize()
             self._callback_queue = None
@@ -2307,6 +2355,12 @@ class FormComponent(Component):
             for key, value in self._data().items()
             if key not in file_field_names
         }
+        for name, field in self.form_class.base_fields.items():
+            # A JSONField expects text, but the attribute has the value of the model
+            if isinstance(field, forms.JSONField) and not isinstance(
+                data[name], (str, NoneType)
+            ):
+                data[name] = field.prepare_value(data[name])
         kwargs = {
             # "initial": self.get_form_initial(), # TODO?
             # "prefix": self.get_prefix(), # TODO?
@@ -2444,13 +2498,7 @@ class FormComponent(Component):
         for attr_name, file in list(self._temp_files.items()):
             self._temp_files.pop(attr_name)
             self.client._setValueByName(attr_name, "")
-            if file.file is None:
-                continue
-            try:
-                os.remove(file.temporary_file_path())
-            except FileNotFoundError:
-                # file might be already deleted or moved by a successful form save.
-                pass
+            _delete_temp_file(file)
 
         # second, set the initial values of the form class, which are the defaults of
         # the component class
@@ -2505,13 +2553,8 @@ class ModelFormComponent(FormComponent):
         """Validate or auto-create ``form_class`` from ``model``/``fields``."""
         if "__abstract__" not in cls.__dict__:
             model = cls.__dict__.get("model", None)
-            abstract = cls.__dict__.get("__abstract__", False)
-            # if no form_class nor model/fields is defined in the new class -> Error
-            if (
-                not cls.__dict__.get("form_class", None)
-                and (not model or not cls.__dict__.get("fields", None))
-                and not abstract
-            ):
+            # if neither the new class nor a parent defines them -> Error
+            if not cls.form_class and not (cls.model and cls.fields):
                 raise AttributeError(
                     f"{cls.__name__} class requires either a 'form_class' or 'model' and "
                     "'fields' attributes"
@@ -2533,11 +2576,8 @@ class ModelFormComponent(FormComponent):
                         f"'{cls.__name__}.model' class, if provided. "
                         f"({form_class.Meta.model.__name__} != {model.__name__})"
                     )
-            else:
-                form_class = modelform_factory(
-                    model=cls.__dict__["model"], fields=cls.__dict__["fields"]
-                )
-                cls.form_class = form_class
+            elif not cls.form_class or "model" in cls.__dict__ or "fields" in cls.__dict__:
+                cls.form_class = modelform_factory(model=cls.model, fields=cls.fields)
             # So the new class *in any case* has a form_class
         super().__init_subclass__(**kwargs)
 

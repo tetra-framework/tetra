@@ -15,6 +15,7 @@ from django.urls import reverse
 from tetra import Library, public
 from tetra.components.base import FormComponent
 from tetra.state import encode_component
+from tetra.utils import NamedTemporaryUploadedFile
 
 pytestmark = pytest.mark.django_db
 
@@ -164,4 +165,22 @@ def test_file_named_like_the_upload_is_not_removed(client, tmp_path, monkeypatch
     monkeypatch.chdir(tmp_path)
     assert upload(client, method="reopen_and_fail").status_code == 500
     assert victim.exists()
+    assert temp_files() == []
+
+
+@pytest.mark.parametrize("data", [{}, {"attachment": None}])
+def test_removed_upload_does_not_come_back(client, data):
+    """An emptied file input sends null or nothing."""
+    request = RequestFactory().get("/")
+    request.session = client.session
+    request.session.save()
+    request.user = AnonymousUser()
+    component = CleanupComponent(request)
+    file = NamedTemporaryUploadedFile("a.txt", "text/plain", 7, None)
+    component.attachment = file
+    assert len(temp_files()) == 1
+
+    state = {"encrypted": encode_component(component), "data": data}
+    component = CleanupComponent.from_state(state, request)
+    assert component.attachment is None
     assert temp_files() == []

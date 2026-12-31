@@ -364,7 +364,11 @@ class TetraJSONEncoder(json.JSONEncoder):
         #     return {"__type": "generic", "value": obj.to_json()}
         elif isinstance(obj, (FieldFile, NamedTemporaryUploadedFile)):
             # Check if there is a file associated with the object
-            if not obj or obj.size == 0:
+            try:
+                if not obj or obj.size == 0:
+                    return None
+            except OSError:
+                # The file of a model is missing in the storage
                 return None
 
             # This is just for initial page loads, where FileFields are initialized with
