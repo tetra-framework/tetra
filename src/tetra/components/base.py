@@ -5,7 +5,7 @@ import os
 from datetime import datetime, date, time
 from decimal import Decimal
 
-from copy import copy
+from copy import copy, deepcopy
 from typing import Optional, Self, Any, get_origin, get_args, Union
 from types import FunctionType, NoneType, UnionType
 from enum import Enum
@@ -481,12 +481,12 @@ class BasicComponent:
     def __init__(
         self,
         _request: TetraHttpRequest | HttpRequest,
+        *args,
         _attrs: dict[str, Any] | None = None,
         _context: dict[str, Any] | RequestContext | None = None,
         _slots=None,
         _bindings: dict[str, str] | None = None,
         key: str | None = None,
-        *args,
         **kwargs,
     ) -> None:
         """Initializes the component with the provided attributes and context.
@@ -844,6 +844,8 @@ class BasicComponent:
         pass
 
     def _add_self_attrs_to_context(self, context) -> None:
+        # counts the children without a key, see ComponentNode
+        context["_child_key_counts"] = {}
         for key in dir(self):
             if not (
                 key.startswith("_") or isclassmethod(getattr(self.__class__, key, None))
@@ -1056,6 +1058,15 @@ public = _PublicFactory()
 tracing_component_load = WeakKeyDictionary()
 
 
+def used_library_urls(request) -> dict[str, list[str]]:
+    """Returns the assets that the client needs for the components of this request."""
+    libs = {component._library for component in request.tetra_components_used}
+    return {
+        "styles": [lib.styles_url for lib in libs],
+        "js": [lib.js_url for lib in libs],
+    }
+
+
 def is_subclass_of(hint, target_class) -> bool:
     """Check if a type hint is or contains a subclass of target_class."""
     if isinstance(hint, type) and issubclass(hint, target_class):
@@ -1262,30 +1273,42 @@ class Component(BasicComponent):
     def __init__(
         self,
         _request: TetraHttpRequest | HttpRequest,
+        *args,
         _attrs: dict[str, Any] | None = None,
         _context: dict[str, Any] | RequestContext | None = None,
         _slots=None,
         _bindings: dict[str, str] | None = None,
         key: str | None = None,
-        *args,
         **kwargs,
     ) -> None:
         self._load_args = ()
         self._load_kwargs = {}
         self._excluded_load_props_from_saved_state = []
         self._temp_files = {}
+        self._copy_mutable_defaults()
         super().__init__(
             _request,
-            _attrs,
-            _context,
-            _slots,
-            _bindings,
-            key,
             *args,
+            _attrs=_attrs,
+            _context=_context,
+            _slots=_slots,
+            _bindings=_bindings,
+            key=key,
             **kwargs,
         )
         self.key = self.attrs.get("key")
         self.renderer = ComponentRenderer(self)
+
+    def _copy_mutable_defaults(self) -> None:
+        """Gives the instance its own copy of lists, dicts and sets from the class.
+
+        Otherwise, in-place changes would be visible to all users of the process.
+        """
+        for name in self._public_properties:
+            if name not in self.__dict__:
+                default = getattr(type(self), name, None)
+                if isinstance(default, (list, dict, set)):
+                    setattr(self, name, deepcopy(default))
 
     def _get_state_adapter(self):
         # Created once per class, not per instance
@@ -1298,12 +1321,12 @@ class Component(BasicComponent):
         cls,
         component_state: ComponentData,
         request: HttpRequest,
+        *args,
         key: str | None = None,
         _attrs=None,
         _context=None,
         _slots=None,
         _bindings=None,
-        *args,
         **kwargs,
     ) -> Any:
         """Creates and initializes a component instance from its serialized state.
@@ -1396,6 +1419,9 @@ class Component(BasicComponent):
         else:
             component.renderer = BaseRenderer(component)
 
+        # Attributes that load() has set are not part of the state
+        component._copy_mutable_defaults()
+
         # Uploads from previous requests. load() may replace them, e.g. with the file of
         # a ModelFormComponent's object.
         uploads = {
@@ -1432,8 +1458,9 @@ class Component(BasicComponent):
         for key in client_data:
             if key not in cls._public_properties and key != "__serverStores":
                 logger.warning(
-                    f"Ignoring client data '{key}' for component "
-                    f"'{cls.__name__}': not a public property."
+                    "Ignoring client data %r for component '%s': not a public property.",
+                    str(key)[:80],
+                    cls.__name__,
                 )
 
         attribute_types = {}
@@ -1696,7 +1723,13 @@ class Component(BasicComponent):
 
     def _get_client_model(self, name, model_class, pk) -> Model | None:
         """Returns the object that the client has chosen for a public attribute."""
-        return model_class.objects.get(pk=pk)
+        try:
+            return model_class.objects.get(pk=pk)
+        except (ObjectDoesNotExist, ValidationError, ValueError, TypeError) as e:
+            raise StaleComponentStateError(
+                f"'{name}' of component '{self.__class__.__name__}' has no "
+                f"{model_class.__name__} object with the primary key {str(pk)[:80]!r}."
+            ) from e
 
     @property
     def client(self) -> CallbackList:
@@ -1961,9 +1994,6 @@ class Component(BasicComponent):
             result = getattr(self, method_name)(*args)
             callbacks = self._callback_queue.serialize()
             self._callback_queue = None
-            libs = list(
-                set(component._library for component in request.tetra_components_used)
-            )
 
             # if the response is a FileResponse, we directly return the result.
             if isinstance(result, FileResponse):
@@ -1988,8 +2018,7 @@ class Component(BasicComponent):
                             "result": result,
                         },
                         "metadata": {
-                            "styles": [lib.styles_url for lib in libs],
-                            "js": [lib.js_url for lib in libs],
+                            **used_library_urls(request),
                             "messages": messages,
                             "callbacks": callbacks,
                         },
@@ -2331,26 +2360,15 @@ class FormComponent(Component):
                 # file might be already deleted or moved by a successful form save.
                 pass
 
-        # second, get a new form without any data, with just initial values of the
-        # Form class
-
+        # second, set the initial values of the form class, which are the defaults of
+        # the component class
         self.form_submitted = False
-        self._form = self.get_form()
-
-        self._set_attrs_from_form_class_initial()
+        for name in self.form_class.base_fields:
+            setattr(self, name, deepcopy(getattr(type(self), name)))
 
         # third, call load() again to apply the initial values meant by the component
         self._recall_load()
-
-    def _set_attrs_from_form_class_initial(self):
-        """Get 'initial' values from the form class and set them to the component's
-        attributes."""
-        # for field_name, field in self.form_class.base_fields.items():
-        #     setattr(self, field_name, field.initial)
-        #     if self.client and isinstance(field, FileField):
-        #         # we additionally have to set the initial value of FileFields to an empty string
-        #         # as the browser doesn't set the input field
-        #         self.client._setValueByName(field_name, "")
+        self._form = self.get_form()
 
     @public
     def reset(self):
@@ -2479,7 +2497,6 @@ class ModelFormComponent(FormComponent):
             )
         self.object = object or self.get_model()()
         self._copy_object_to_attrs()
-        self._set_attrs_from_form_class_initial()
 
     def __setattr__(self, key, value):
         """Additionally to setting the component attribute, set it on the attached

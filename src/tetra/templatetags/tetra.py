@@ -353,7 +353,9 @@ class ComponentNode(template.Node):
             extra_context = [extra_context]
 
         if self.context_args == ALL_CONTEXT or "__all__" in extra_context:
-            resolved_context = context
+            # Use a copy, as the component adds its own attributes to the context
+            resolved_context = copy.copy(context)
+            resolved_context.push()
         else:
             resolved_context = RequestContext(request, {}, [i18n])
 
@@ -423,13 +425,22 @@ class ComponentNode(template.Node):
 
         children_state = context.get("_loaded_children_state", None)
         if "key" not in resolved_kwargs and "key" not in resolved_attrs:
-            resolved_kwargs["key"] = component_class.full_component_name()
-        if (
-            children_state
-            and (resolved_kwargs["key"] in children_state)
-            and not is_dynamic
-        ):
-            component_state = children_state[resolved_kwargs["key"]]
+            # Siblings of the same class need different keys, or they share one state.
+            # Outside of components, count for the whole page.
+            name = component_class.full_component_name()
+            if "_child_key_counts" in context:
+                counts = context["_child_key_counts"]
+            else:
+                if not hasattr(request, "_tetra_child_key_counts"):
+                    request._tetra_child_key_counts = {}
+                counts = request._tetra_child_key_counts
+            counts[name] = counts.get(name, 0) + 1
+            resolved_kwargs["key"] = (
+                name if counts[name] == 1 else f"{name}-{counts[name]}"
+            )
+        key = resolved_kwargs.get("key", resolved_attrs.get("key"))
+        if children_state and key in children_state and not is_dynamic:
+            component_state = children_state[key]
             component = component_class.from_state(
                 component_state,
                 request,
@@ -512,8 +523,10 @@ class AttrsNode(template.Node):
                 # TODO: advanced style via dict or dotted path from vars
                 attrs.setdefault("style", {})
                 for rule in value.split(";"):
+                    if not rule.strip():
+                        continue
                     prop_key, prop_val = rule.split(":", 1)
-                    attrs["style"][prop_key] = prop_val
+                    attrs["style"][prop_key.strip()] = prop_val.strip()
             else:
                 attrs[key] = value
         if "class" in attrs:

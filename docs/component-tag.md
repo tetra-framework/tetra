@@ -99,6 +99,18 @@ class MyComponent(Component):
 
 Your components `load` methods can accept any number of optional positional and keyword arguments by using `*args` and `**kwargs`.
 
+## Components in loops
+
+Tetra uses the `key` argument to find the state of a child component again when its parent is rendered. Without a `key`,
+the children of the same class are numbered in the order they are rendered. So if the order or the number of children can
+change, e.g. in a loop, always pass a unique `key`:
+
+``` django
+{% for item in items %}
+    {% ItemComponent item=item key=item.id / %}
+{% endfor %}
+```
+
 ## Passing HTML Attributes
 
 It is common to want to set HTML attributes on the root element of your component - this can be done with the `attrs:` label, followed by a space-separated list of `key=value` pairs, with the "key" being the name of the attribute. The value can be a context variable that will be resolved when rendering.
