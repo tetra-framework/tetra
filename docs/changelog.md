@@ -15,6 +15,8 @@ title: Changelog
 ## [Unreleased]
 ### Security
 - Uploaded files and form errors were shared between all users of a server process.
+- Lists, dicts and sets as defaults of public properties were shared between all users of a server process.
+- Update Alpine.js to 3.17.6: it ran values of `x-bind` objects and of changed `@` attributes as script.
 - **Breaking:** Client data only reaches the `object` of a `ModelFormComponent` through the validated form.
 - **Breaking:** `ModelChoiceField`s only accept objects of their (dynamic) queryset, others become `None`.
 - **Breaking:** State tokens end with their session. Pages that are open during the upgrade must be reloaded.
@@ -25,6 +27,7 @@ title: Changelog
 - **Breaking:** `Router.url_params` is no longer public: clients could override the parameters of the matched route.
 - **Breaking:** Request IDs must be up to 64 ASCII letters, digits or hyphens (affects custom clients only).
 - **Breaking:** Sets from the client must not contain integers beyond JavaScript's safe range (denial of service).
+- Unknown app names in component calls no longer use up memory.
 - Take name, size and content type of already uploaded files from the encrypted state, not from the client.
 - Remove uploaded files if the request fails or if they don't belong to a file field of the component.
 - Escape the `key` attribute of a component's root element.
@@ -34,10 +37,35 @@ title: Changelog
 - Verify the esbuild download against pinned SHA-512 hashes.
 - Docs: check the WebSocket origin with `AllowedHostsOriginValidator`, existing projects should add it to `asgi.py`.
 
+### Added
+- Support Python 3.14.
+- Support `MultipleChoiceField` and `ModelMultipleChoiceField` in form components.
+- Docs: add a threat model.
+
 ### Changed
+- Malformed component calls are answered with a 400, and expired or foreign state tokens with a 410 instead of a 500.
+- **Breaking:** `_attrs`, `_context`, `_slots`, `_bindings` and `key` of components are keyword-only arguments.
+- **Breaking:** Children of the same class without a `key` are numbered, which changes the `key` of the second and later.
+- `Redirect` replaces the history entry, so that the back button works.
 - **Breaking:** Uploading a file with another method no longer submits the form, only `submit()` does.
 
 ### Fixed
+- A client-side error after a successful method call sent the call a second time.
+- `datetime`, `date`, `time` and `set` properties keep their value and type in the browser.
+- `self.client` can call methods of the component's script and of parent components again.
+- Subscribe reactive components again after the WebSocket connection was lost.
+- `ModelFormComponent` cleared unchanged foreign keys and many-to-many fields on save.
+- `FormComponent.reset()` restores the initial values.
+- Positional arguments in component tags raised a `TypeError`.
+- Siblings of the same class without a `key` shared one state.
+- `context: __all__` no longer writes the attributes of the component into the outer context.
+- Django messages got lost on redirects and in responses that are not HTML.
+- The `Redirect` component did nothing, and a method call in a nested router lost the route.
+- The global `reverse()` of a nested route contains the path of the parent route.
+- Load the assets of components that appear after a client-side navigation.
+- `{% ... %}` accepts styles with a trailing semicolon.
+- Build the CSS file that a component inherits from its base class.
+- `makemessages` failed on Python 3.14 and on templates that are not plain strings.
 - Reset the render mode if rendering fails: it leaked into other requests of the same thread.
 - Drop uploads whose temporary file is gone, instead of replacing them with an empty file.
 
