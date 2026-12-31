@@ -61,12 +61,14 @@ class TetraBuildFile(BuildFile):
                                         if (
                                             isinstance(target, ast.Name)
                                             and target.id == "template"
+                                            and isinstance(stmt.value, ast.Constant)
+                                            and isinstance(stmt.value.value, str)
                                         ):
-                                            # stmt.value.s now is the
+                                            # stmt.value.value now is the
                                             # template html string which may
                                             # contain translatable strings
                                             self.inline_templates[target.lineno] = (
-                                                stmt.value.s
+                                                stmt.value.value
                                             )
                                             # if there is at least one
                                             # template in the component,
@@ -74,7 +76,7 @@ class TetraBuildFile(BuildFile):
                                             # templatized.
                                             return True
 
-                    except SyntaxError | SyntaxWarning:
+                    except (SyntaxError, SyntaxWarning):
                         # in case of syntax errors/warnings, just ignore this file
                         return False
         return super().is_templatized
