@@ -1,4 +1,3 @@
-import json
 import logging
 import re
 
@@ -12,6 +11,7 @@ from django.views.decorators.csrf import csrf_exempt, csrf_protect
 from django.views.decorators.http import require_POST
 
 from . import Library
+from .components.base import used_library_urls
 from .utils import from_json, NamedTemporaryFileUploadHandler, request_id
 from .exceptions import StaleComponentStateError
 from .state import StateException
@@ -82,6 +82,9 @@ def _component_method(request) -> HttpResponse:
             return HttpResponseBadRequest()
 
         inner_payload = payload["payload"]
+        if not isinstance(inner_payload, dict):
+            logger.error("Tetra payload is not an object")
+            return HttpResponseBadRequest()
 
         # Extract component location from payload
         app_name = inner_payload.get("app_name")
@@ -89,17 +92,26 @@ def _component_method(request) -> HttpResponse:
         component_name = inner_payload.get("component_name")
         method_name = inner_payload.get("method")
 
-        if not all([app_name, library_name, component_name, method_name]):
+        if not all(
+            name and isinstance(name, str)
+            for name in (app_name, library_name, component_name, method_name)
+        ):
             logger.error("Missing component or method information in payload")
             return HttpResponseBadRequest()
 
-    except (json.decoder.JSONDecodeError, KeyError) as e:
-        logger.error(e)
+    except (ValueError, KeyError, RecursionError) as e:
+        logger.error("Invalid component call: %.200r", e)
         return HttpResponseBadRequest()
 
     try:
-        Component = Library.registry[app_name][library_name].components[component_name]
+        # Don't use registry[app_name], as this defaultdict would keep unknown names
+        Component = Library.registry.get(app_name, {})[library_name].components[
+            component_name
+        ]
     except KeyError:
+        return HttpResponseNotFound()
+    if not hasattr(Component, "_public_methods"):
+        # A BasicComponent has neither state nor public methods
         return HttpResponseNotFound()
 
     # Allow special internal "_refresh" method for reactive component updates
@@ -109,9 +121,20 @@ def _component_method(request) -> HttpResponse:
         m["name"] for m in Component._public_methods
     ):
         logger.warning(
-            f"Tetra method was requested, but not found: {component_name}.{method_name}()"
+            "Tetra method was requested, but not found: %s.%r",
+            component_name,
+            method_name[:80],
         )
         return HttpResponseNotFound()
+
+    if not (
+        isinstance(inner_payload.get("encrypted_state"), str)
+        and isinstance(inner_payload.get("state"), dict)
+        and isinstance(inner_payload.get("args"), list)
+        and isinstance(inner_payload.get("children_state") or [], list)
+    ):
+        logger.error("Missing or invalid component state in payload")
+        return HttpResponseBadRequest()
 
     # Extract component state from payload (already parsed above)
     component_state = {
@@ -124,13 +147,6 @@ def _component_method(request) -> HttpResponse:
     if request.content_type.startswith("multipart/form-data"):
         for key in request.FILES:
             component_state["data"][key] = request.FILES[key]
-
-    if not (
-        isinstance(component_state, dict)
-        and "args" in component_state
-        and isinstance(component_state["args"], list)
-    ):
-        raise TypeError("Invalid component state args.")
 
     if not hasattr(request, "tetra_components_used"):
         request.tetra_components_used = set()
@@ -185,7 +201,11 @@ def _component_method(request) -> HttpResponse:
             "protocol": "tetra-1.0",
             "success": True,
             "payload": {"html": html},
-            "metadata": {"js": [], "styles": [], "messages": [], "callbacks": []},
+            "metadata": {
+                **used_library_urls(request),
+                "messages": [],
+                "callbacks": [],
+            },
         }
         return JsonResponse(response_data)
 
@@ -224,8 +244,8 @@ def navigate(request) -> HttpResponse:
             logger.warning("Invalid navigation payload received")
             return HttpResponseBadRequest()
 
-        inner_payload = payload.get("payload", {})
-        path = inner_payload.get("path")
+        inner_payload = payload.get("payload")
+        path = inner_payload.get("path") if isinstance(inner_payload, dict) else None
 
         if not path:
             logger.warning("Navigation event received without path")
@@ -239,6 +259,6 @@ def navigate(request) -> HttpResponse:
         # Return minimal success response (204 No Content is appropriate for fire-and-forget)
         return HttpResponse(status=204)
 
-    except (json.JSONDecodeError, ValueError) as e:
-        logger.error(f"Error parsing navigation payload: {e}")
+    except (ValueError, RecursionError) as e:
+        logger.error("Error parsing navigation payload: %.200r", e)
         return HttpResponseBadRequest()

@@ -113,7 +113,7 @@ def test_file_is_removed_on_csrf_failure():
         ({"method": "does_not_exist"}, 404),
         ({"component_name": "DoesNotExist"}, 404),
         ({"state": "invalid"}, 410),
-        ({"args": None}, 500),
+        ({"args": None}, 400),
         ({"method": "fail"}, 500),
     ],
 )
