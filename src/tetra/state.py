@@ -21,7 +21,13 @@ from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from django.conf import settings
 from django.core.exceptions import FieldDoesNotExist
-from django.db.models.query import QuerySet
+from django.db.models.query import (
+    FlatValuesListIterable,
+    NamedValuesListIterable,
+    QuerySet,
+    ValuesIterable,
+    ValuesListIterable,
+)
 from django.db.models import Field, Lookup, Model
 from django.db.models.expressions import BaseExpression
 from django.db.models.fields import _load_field
@@ -120,6 +126,17 @@ def resolve_lazy_object(lazy_object: Model | LazyObject) -> Model:
 # see https://tetra.readthedocs.io/en/stable/state-security/
 
 
+QUERYSET_ITERABLES = {
+    iterable.__name__: iterable
+    for iterable in (
+        ValuesIterable,
+        ValuesListIterable,
+        NamedValuesListIterable,
+        FlatValuesListIterable,
+    )
+}
+
+
 @register_pickler(QuerySet, b"QuerySet")
 class PickleQuerySet(Pickler):
     @staticmethod
@@ -127,12 +144,18 @@ class PickleQuerySet(Pickler):
         return {
             "model": qs.model,
             "query": qs.query,
+            "iterable": qs._iterable_class.__name__,
+            "fields": qs._fields,
         }
 
     @staticmethod
     def unpickle(data: dict) -> Any:
         qs = data["model"].objects.all()
         qs.query = data["query"]
+        # e.g. values_list() returns other rows than values() for the same query
+        if data.get("iterable") in QUERYSET_ITERABLES:
+            qs._iterable_class = QUERYSET_ITERABLES[data["iterable"]]
+            qs._fields = data["fields"]
         return qs
 
 
