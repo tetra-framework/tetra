@@ -52,8 +52,8 @@ myapp
 │    │   └──default
 │    │       └── my_calendar/
 │    │           ├──__init__.py*  <-- here is the component class defined
-│    │           ├──script.js
-│    │           ├──style.css
+│    │           ├──my_calendar.js
+│    │           ├──my_calendar.css
 │    │           └──my_calendar.html*
 ```
 

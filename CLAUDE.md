@@ -237,12 +237,12 @@ self.replace_url("/new-url")     # Replace URL without history entry
 self.update_search_param("q", "val")  # Update URL query param
 ```
 
-### `calculate_attrs(component_method_finished: bool)`
+### `recalculate_attrs(component_method_finished: bool)`
 
 Hook called before and after user interactions:
 
 ```python
-def calculate_attrs(self, component_method_finished):
+def recalculate_attrs(self, component_method_finished):
     if component_method_finished:
         self.total = sum(item.price for item in self.items)
 ```
@@ -531,9 +531,9 @@ reverse("admin:dashboard")
 2. **Resumed state** → decrypted previous state (if resuming)
 3. **`load()`** → called with saved args
 4. **Client data** → public attrs updated from browser
-5. **`calculate_attrs(False)`** → pre-method hook
+5. **`recalculate_attrs(False)`** → pre-method hook
 6. **Public method executes**
-7. **`calculate_attrs(True)`** → post-method hook
+7. **`recalculate_attrs(True)`** → post-method hook
 8. **Render** → template rendered, state encrypted, HTML sent to client
 
 ---

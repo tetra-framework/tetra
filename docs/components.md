@@ -59,6 +59,8 @@ Public attributes are created with `public()`. These are available to the JavaSc
 
 Values must be serializable via our extended JSON - this includes all standard JSON types as well as `datetime`, `date`, `time`, and `set`. In the browser these translate to `Date` and `Set`.
 
+If you annotate an attribute as `date`, `time`, `datetime` or `Decimal`, Tetra converts valid values from the browser back to this type, e.g. the text of an `<input type="date">`. Invalid values, like an empty input, stay strings.
+
 ``` python
 class MyComponent(Component):
     ...
@@ -318,7 +320,7 @@ Within a component template, you have access to a variable named `tetra` which p
 Use these variables in any Tetra component template:
 
 ```django
-<a href="books/{{ id }}?next={{ tetra.current_full_path|urlencode }}">{{ book_title }}</a>
+<a href="books/{{ id }}?next={{ tetra.current_url_full_path|urlencode }}">{{ book_title }}</a>
 ```
 
 rendered on `/books?author=me` will render to:
@@ -635,7 +637,7 @@ A `update_search_param("tab")` deletes the `tab` parameter.
     If you use the methods above to change URLs in the browser, Tetra is smart enough to recognize the URL has changed, before it reaches the client, so component rendering within the current request can already use the new URL in `request.tetra.current_url[[_full]_path]`.
     Don't use `self.client._pushUrl()` etc. directly., as the URL update happens in the browser, and the component rendering before uses the old URL then.
     
-### `calculate_attrs(component_method_finished: bool)`
+### `recalculate_attrs(component_method_finished: bool)`
 
 This hook is called when the component is fully loaded, just 
 1. before the state of a component is restored, `load()` was called, immediately before user interactions happen using component methods, and 
@@ -652,7 +654,7 @@ Attributes:
 ```python
 class SignupForm(FormComponent):
     ...
-    def calculate_attrs(self, component_method_finished):
+    def recalculate_attrs(self, component_method_finished):
         # people that pay more than 20 bucks per month may be anonymous.
         if component_method_finished:  # only calculate once, when user methods are done
             self._form.fields["name"].required = self.pay_sum_per_month >= 20
@@ -676,7 +678,7 @@ class PasswordInput(Component):
     feedback_text: str = ""
 
     @public.watch("password").debounce(500)
-    def check(self, value, old_value, attr_name):
+    def check(self, value, old_value, attr):
         """Check password validity"""
         if len(value) > 12:
             self.valid = True
@@ -687,8 +689,7 @@ class PasswordInput(Component):
 
     template: django_html = """
     <div>
-        <div class="input-group input-group-flat{% if password %}{% if valid %} is-valid{%
-            else %} is-invalid {% endif %}{% endif %}"
+        <div class="input-group input-group-flat{% if password %}{% if valid %} is-valid{% else %} is-invalid{% endif %}{% endif %}"
             :class="valid ? 'is-valid' : 'is-invalid'"
         >
           <input class="form-control"

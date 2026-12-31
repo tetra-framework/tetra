@@ -43,7 +43,6 @@ nav:
     - reactive-components.md
     - reactive-models.md
     - routing.md
-    - component-views.md
     - component-inheritance.md
     - component-life-cycle.md
   - Template:

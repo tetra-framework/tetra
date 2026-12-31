@@ -176,9 +176,9 @@ class PatientRouter(Router):
         <aside>
             <h2>Patient {{ url_params.patient_id }}</h2>
             <nav>
-                {% Link to="/patient/{{ url_params.patient_id }}/" %}Overview{% /Link %}
-                {% Link to="/patient/{{ url_params.patient_id }}/bp/" %}Blood Pressure{% /Link %}
-                {% Link to="/patient/{{ url_params.patient_id }}/lab/" %}Lab Results{% /Link %}
+                {% Link to="/patient/"|add:url_params.patient_id|add:"/" %}Overview{% /Link %}
+                {% Link to="/patient/"|add:url_params.patient_id|add:"/bp/" %}Blood Pressure{% /Link %}
+                {% Link to="/patient/"|add:url_params.patient_id|add:"/lab/" %}Lab Results{% /Link %}
             </nav>
         </aside>
         <section>
@@ -219,7 +219,7 @@ In custom router templates, URL parameters are available via the `url_params` co
 <!-- In PatientRouter template -->
 <h2>Patient {{ url_params.patient_id }}</h2>
 <nav>
-    {% Link to="/patient/{{ url_params.patient_id }}/bp/" %}Blood Pressure{% /Link %}
+    {% Link to="/patient/"|add:url_params.patient_id|add:"/bp/" %}Blood Pressure{% /Link %}
 </nav>
 ```
 
@@ -461,7 +461,7 @@ Or using slots for the label:
 ```html
 {% Link to="/" %}
 <img src="logo.png" alt="Home">
-{% endLink %}
+{% /Link %}
 ```
 
 ### `Link` Attributes
@@ -469,7 +469,7 @@ Or using slots for the label:
 - `to`: The target URL path.
 - `label`: The text to display inside the link.
 - `active_class`: The CSS class to apply when the current path matches the link's `to` path. Defaults to `"active"`.
-- other HTML tags can be added via the `attrs:` keyword: `{% Link to="/" attrs: class="nav-link" %}`
+- other HTML tags can be added via the `attrs:` keyword: `{% Link to="/" attrs: class="nav-link" / %}`
 
 The `Link` component automatically applies the `active_class` (default: "active")  when the current component matches the `to` path.
 
@@ -494,7 +494,7 @@ Here is how you might set up a simple application with routing.
 # my_app/components.py
 from tetra import Component, Library
 
-lib = Library("my_app")
+lib = Library("default", "my_app")
 
 @lib.register
 class Home(Component):
