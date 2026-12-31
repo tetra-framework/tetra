@@ -572,3 +572,32 @@ async def test_malformed_message_keeps_the_connection(tetra_ws_communicator, mes
     await tetra_ws_communicator.send_json_to(message)
     await tetra_ws_communicator.send_json_to({"type": "ping"})
     assert (await tetra_ws_communicator.receive_json_from())["type"] == "pong"
+
+
+@pytest.mark.django_db
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["data_changed", "component_created"])
+async def test_data_with_python_types_is_delivered(
+    tetra_ws_communicator, subscribe_message, method
+):
+    """Such data, e.g. of a DateTimeField, closed the connection."""
+    from datetime import datetime
+    from decimal import Decimal
+    from uuid import UUID
+
+    group = "main.typed.1"
+    channels_group_registry.register(group)
+    communicator = tetra_ws_communicator
+    await communicator.send_json_to(subscribe_message(communicator, group))
+    await communicator.receive_json_from()
+
+    await getattr(ComponentDispatcher, method)(
+        group,
+        {"at": datetime(2024, 1, 2), "price": Decimal("1.5"), "uid": UUID(int=0)},
+    )
+    response = await communicator.receive_json_from()
+    assert response["payload"]["data"] == {
+        "at": {"__type": "datetime", "value": "2024-01-02T00:00:00"},
+        "price": "1.5",
+        "uid": "00000000-0000-0000-0000-000000000000",
+    }

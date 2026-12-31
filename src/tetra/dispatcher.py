@@ -1,6 +1,17 @@
+import json
 from typing import Literal
 
 from channels.layers import get_channel_layer
+
+from .utils import to_json
+
+
+def _to_plain_data(data: dict | None) -> dict:
+    """Converts dates, models etc. to JSON types.
+
+    Neither the channel layer nor the WebSocket consumer can serialize anything else.
+    """
+    return json.loads(to_json(data))
 
 
 class ComponentDispatcher:
@@ -42,7 +53,7 @@ class ComponentDispatcher:
             {
                 "type": "notify",
                 "event_name": event_name,
-                "data": data,
+                "data": _to_plain_data(data),
             },
         )
 
@@ -75,7 +86,7 @@ class ComponentDispatcher:
             {
                 "type": "component.data_changed",
                 "group": group,
-                "data": data or {},
+                "data": _to_plain_data(data),
                 "sender_id": sender_id,
                 "update": update,
             },
@@ -133,7 +144,7 @@ class ComponentDispatcher:
             {
                 "type": "component.created",
                 "group": group,
-                "data": data or {},
+                "data": _to_plain_data(data),
                 "component_id": component_id,
                 "target_group": target_group,
                 "sender_id": sender_id,

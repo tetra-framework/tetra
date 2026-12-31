@@ -170,7 +170,8 @@ class ReactiveModel(models.Model):
         if fields == "__all__":
             # Send all model fields
             for field in self._meta.fields:
-                data[field.name] = getattr(self, field.name)
+                # The attname of a relation is the key, this needs no database query
+                data[field.name] = getattr(self, field.attname)
             return data
 
         if fields:
