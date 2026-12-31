@@ -60,8 +60,8 @@ const Tetra = {
   initRouteStore() {
     Alpine.store('route', {
       path: window.location.pathname,
-      go(path) {
-        history.pushState({}, '', path)
+      go(path, replace = false) {
+        history[replace ? 'replaceState' : 'pushState']({}, '', path)
         this.path = path
       }
     })
@@ -69,9 +69,9 @@ const Tetra = {
       Alpine.store('route').path = window.location.pathname
     })
   },
-  navigate(path) {
+  navigate(path, replace = false) {
     // Shortcut for client side navigation
-    Alpine.store('route').go(path)
+    Alpine.store('route').go(path, replace)
 
     // Notify server about the navigation
     this.notifyNavigation(path)
@@ -535,6 +535,19 @@ const Tetra = {
     }
   },
 
+  /**
+   * Like fetch(), but marks its errors. Only these calls did not reach the server for
+   * sure and may be repeated. Later errors must not run the method a second time.
+   */
+  async fetchOrNetworkError(url, options) {
+    try {
+      return await fetch(url, options);
+    } catch (error) {
+      error.isNetworkError = true;
+      throw error;
+    }
+  },
+
   async processOfflineCallQueue() {
     if (this.offlineCallQueue.length === 0) return;
 
@@ -662,7 +675,7 @@ const Tetra = {
         });
 
         try {
-          const response = await fetch(endpoint, fetchPayload);
+          const response = await this.fetchOrNetworkError(endpoint, fetchPayload);
 
           // Dispatch after-request event
           componentInstance.$dispatch('tetra:after-request', {
@@ -736,10 +749,7 @@ const Tetra = {
 
         } catch (error) {
           // Network error - rollback and re-queue at front
-          const isNetworkError = error instanceof TypeError &&
-              (error.message.includes('fetch') || error.message.includes('NetworkError'));
-
-          if (isNetworkError) {
+          if (error.isNetworkError) {
             console.warn('Network error during queue replay, rolling back and re-queuing:', error);
             this.rollbackOptimisticUpdate(componentInstance, preCallSnapshot);
 
@@ -829,7 +839,7 @@ const Tetra = {
     };
 
     try {
-      const response = await fetch(endpoint, fetchPayload);
+      const response = await this.fetchOrNetworkError(endpoint, fetchPayload);
 
       // Handle different status codes
       if (response.status === 401 || response.status === 403) {
@@ -875,10 +885,7 @@ const Tetra = {
 
       return true;
     } catch (error) {
-      const isNetworkError = error instanceof TypeError &&
-        (error.message.includes('fetch') || error.message.includes('NetworkError'));
-
-      if (isNetworkError) {
+      if (error.isNetworkError) {
         console.warn('Network error during replay without component, re-queuing:', error);
         this.offlineCallQueue.unshift(queuedCall);
         this.setOfflineStatus();
@@ -929,7 +936,7 @@ const Tetra = {
           typeof component[key] !== 'function') {
         // Deep clone the value to prevent reference issues
         try {
-          snapshot.data[key] = JSON.parse(JSON.stringify(component[key]));
+          snapshot.data[key] = Tetra.jsonDecode(Tetra.jsonEncode(component[key]));
         } catch (e) {
           // If value can't be serialized, store reference (best effort)
           snapshot.data[key] = component[key];
@@ -1203,7 +1210,7 @@ const Tetra = {
                 let old_data = Tetra.jsonDecode(toEl.getAttribute('x-data-update-old'));
                 let comp = window.Alpine.$data(el);
                 for (const key in data) {
-                  if (old_data.hasOwnProperty(key) && (JSON.stringify(old_data[key]) !== JSON.stringify(comp[key]))) {
+                  if (old_data.hasOwnProperty(key) && (Tetra.jsonEncode(old_data[key]) !== Tetra.jsonEncode(comp[key]))) {
                     // If the data that was submitted to the server has since changed we don't overwrite it
                     continue
                   }
@@ -1538,7 +1545,7 @@ const Tetra = {
             const currentChildVal = this[childAttr];
             const currentParentVal = parentComp[parentAttr];
             if (currentParentVal === currentChildVal) return;
-            if (JSON.stringify(currentParentVal) !== JSON.stringify(currentChildVal)) {
+            if (Tetra.jsonEncode(currentParentVal) !== Tetra.jsonEncode(currentChildVal)) {
               this.__syncingBindings = true;
               parentComp[parentAttr] = currentChildVal;
               Alpine.nextTick(() => {
@@ -1579,7 +1586,7 @@ const Tetra = {
           const childVal = this[childAttr];
           // Skip if same reference (prevent triggering the watcher)
           if (parentVal === childVal) return;
-          if (JSON.stringify(parentVal) !== JSON.stringify(childVal)) {
+          if (Tetra.jsonEncode(parentVal) !== Tetra.jsonEncode(childVal)) {
             parentComp[parentAttr] = childVal;
           }
         });
@@ -1823,7 +1830,8 @@ const Tetra = {
         }
 
         if (callbacks) {
-          // Whitelist of allowed callback methods to prevent arbitrary code execution
+          // Allowed Tetra methods. Other methods must be public, i.e. have no "_" or "$"
+          // prefix: these are the methods of the component's script and server methods.
           const ALLOWED_CALLBACKS = new Set([
             '_redirect', '_updateHtml', '_updateData', '_dispatch',
             '_pushUrl', '_updateSearchParam', '_replaceComponent',
@@ -1837,10 +1845,15 @@ const Tetra = {
               return;
             }
 
-            const methodName = item.callback[0];
+            const path = item.callback.slice(0, -1);
+            const methodName = item.callback[item.callback.length - 1];
 
-            // Security check: only allow whitelisted top-level methods
-            if (!ALLOWED_CALLBACKS.has(methodName)) {
+            // Security check: only allow methods of the component and its ancestors
+            if (path.some(name => name !== '_parent')) {
+              console.error(`Blocked disallowed callback path: ${item.callback.join('.')}`);
+              return;
+            }
+            if (!ALLOWED_CALLBACKS.has(methodName) && /^[_$]/.test(methodName)) {
               console.error(`Blocked disallowed callback method: ${methodName}`);
               return;
             }
@@ -1983,7 +1996,7 @@ const Tetra = {
 
     // Try to make the request, queue if network error occurs
     try {
-      const response = await fetch(endpoint, fetchPayload);
+      const response = await this.fetchOrNetworkError(endpoint, fetchPayload);
       component.$dispatch('tetra:after-request', {
         component: component,
         triggerEl: triggerEl,
@@ -1999,11 +2012,7 @@ const Tetra = {
       return result;
     } catch (error) {
       // Check if it's a network error (connection refused, DNS failure, etc.)
-      const isNetworkError = error instanceof TypeError ||
-                            error.message.toLowerCase().includes('network') ||
-                            error.message.toLowerCase().includes('fetch');
-
-      if (isNetworkError) {
+      if (error.isNetworkError) {
         console.warn(`Network error calling ${methodName}, queueing for retry:`, error.message);
 
         // Dispatch after-request to clear current loading state
@@ -2032,11 +2041,28 @@ const Tetra = {
     }
   },
 
+  /**
+   * Creates a Date from a Python datetime, date, or time. As long as it is not changed,
+   * it keeps the original text: a Date has no "date only" or "no time zone", and inputs
+   * (type="date" etc.) need the ISO format.
+   */
+  decodeDatetime(isoString) {
+    const date = new Date(isoString);
+    const time = date.getTime();
+    date.toString = () => Object.is(date.getTime(), time)
+      ? isoString
+      : Date.prototype.toString.call(date);
+    date.toTetraJSON = () => Object.is(date.getTime(), time) ? isoString : date.toJSON();
+    return date;
+  },
+
   jsonReplacer(key, value) {
-    if (value instanceof Date) {
+    // JSON.stringify has already converted a Date to a string, so get the original
+    const original = this[key];
+    if (original instanceof Date) {
       return {
         __type: 'datetime',
-        value: value.toISOString(),
+        value: original.toTetraJSON ? original.toTetraJSON() : value,
       };
     } else if (value instanceof Set) {
       return {
@@ -2059,9 +2085,9 @@ const Tetra = {
   jsonReviver(key, value) {
     if (value && typeof value === 'object' && value.__type) {
       if (value.__type === 'datetime') {
-        return new Date(value);
+        return Tetra.decodeDatetime(value.value);
       } else if (value.__type === 'set') {
-        return new Set(value);
+        return new Set(value.value);
       }
     }
     return value
