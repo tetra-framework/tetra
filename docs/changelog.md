@@ -46,11 +46,26 @@ title: Changelog
 - Malformed component calls are answered with a 400, and expired or foreign state tokens with a 410 instead of a 500.
 - **Breaking:** `_attrs`, `_context`, `_slots`, `_bindings` and `key` of components are keyword-only arguments.
 - **Breaking:** Children of the same class without a `key` are numbered, so the second and later have a new `key`.
+- **Breaking:** `date` and `time` properties arrive as `date` and `time` in Python, no longer as `datetime`.
+- Values from the browser are converted to `date`, `time`, `datetime` or `Decimal`, if the attribute is annotated so.
+- The offline queue keeps the state of the component while a call is retried, and only rolls back rejected calls.
 - `Redirect` replaces the history entry, so that the back button works.
 - **Breaking:** Uploading a file with another method no longer submits the form, only `submit()` does.
 
 ### Fixed
 - A client-side error after a successful method call sent the call a second time.
+- The offline queue lost all queued calls if a retry failed, and never rolled back rejected calls.
+- Child components had no data if they were removed and later rendered again.
+- Nested components shared internal fields, e.g. `_parent._parent` led to the wrong component.
+- Two-way bindings work for several children with the same parent attribute, and for children that are added later.
+- Django messages that were delivered with a page did not reach the components.
+- Pages without reactive components were shown as offline after 10 seconds.
+- Reactive models with dates, decimals or relations in `Tetra.fields` closed the WebSocket connection.
+- A `FileResponse` without `as_attachment` was not downloaded.
+- The `tetra` template variable was empty after a method call.
+- `update_search_param()` without a value removes the parameter in `request.tetra` too.
+- Form fields can have a callable as `initial` value.
+- The `Link` component ignored its `label`.
 - `datetime`, `date`, `time` and `set` properties keep their value and type in the browser.
 - `self.client` can call methods of the component's script and of parent components again.
 - Subscribe reactive components again after the WebSocket connection was lost.
