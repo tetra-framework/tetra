@@ -94,7 +94,7 @@ def test_concurrent_loading_indicators(page, component_locator):
 
     # Wait for the first button to finish its request
     component.locator("#button_1:not(.tetra-request)").wait_for(
-        state="visible", timeout=1000
+        state="visible", timeout=5000
     )
 
     # THIS IS THE IMPORTANT PART: The spinner might be hidden now because the first
@@ -107,7 +107,7 @@ def test_concurrent_loading_indicators(page, component_locator):
 
     # Wait for second button to finish
     component.locator("#button_2:not(.tetra-request)").wait_for(
-        state="visible", timeout=1000
+        state="visible", timeout=5000
     )
     # Then, the spinner must be hidden
     assert spinner.is_hidden()

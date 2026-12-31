@@ -172,6 +172,7 @@ def test_siblings_without_key_keep_their_own_state(page: Page, component_locator
     counters.nth(0).click()
     expect(counters).to_have_text(["1", "0"])
     counters.nth(1).click()
+    expect(counters).to_have_text(["1", "1"])
     counters.nth(1).click()
     expect(counters).to_have_text(["1", "2"])
     with page.expect_response(CALL_URL):
