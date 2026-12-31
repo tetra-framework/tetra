@@ -370,8 +370,13 @@ class Library:
                     print(f" - {component_name}")
                     styles = component_cls.extract_styles()
                     py_filename, _, _ = component_cls.get_source_location()
-                    py_dir = os.path.dirname(py_filename)
-                    if component_cls._is_styles_inline():
+                    own_css_file = component_cls._get_component_file_path_with_extension(
+                        "css"
+                    )
+                    if component_cls._is_styles_inline() or not os.path.exists(
+                        own_css_file
+                    ):
+                        # Inline or inherited styles - write to cache
                         filename = os.path.join(
                             library_cache_path,
                             f"{os.path.basename(py_filename)}__"
@@ -381,7 +386,7 @@ class Library:
                             f.write(styles)
                         # files_to_remove.append(filename)
                     else:
-                        filename = os.path.join(py_dir, f"{component_name}.css")
+                        filename = own_css_file
                     rel_path = os.path.relpath(filename, library_cache_path)
                     if os.name == "nt":
                         rel_path = rel_path.replace(os.sep, "/")
