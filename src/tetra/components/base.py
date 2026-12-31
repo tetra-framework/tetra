@@ -2,6 +2,7 @@ import hashlib
 import logging
 import importlib
 import os
+import sys
 from datetime import datetime, date, time
 from decimal import Decimal
 
@@ -1170,8 +1171,15 @@ def _init_component_class(cls) -> None:
         if hasattr(base, "_public_stores"):
             public_stores.update(base._public_stores)
 
-    for attr_name in list(cls.__dict__.keys()):
-        attr_value = cls.__dict__[attr_name]
+    # Mixins that are not components can't process their public attributes themselves
+    mixins = [
+        base
+        for base in cls.__mro__[1:]
+        if base is not object and not hasattr(base, "_public_methods")
+    ]
+    attr_names = dict.fromkeys(name for base in [cls, *mixins] for name in vars(base))
+    for attr_name in attr_names:
+        attr_value = inspect.getattr_static(cls, attr_name)
 
         if isinstance(attr_value, Public):
             # Replace the Public wrapper with the underlying object so that
@@ -1227,14 +1235,7 @@ def _init_component_class(cls) -> None:
 
         public_fields = {}
         for prop in cls._public_properties:
-            # Get type hint if available
-            hint = Any
-            # Search the class hierarchy (MRO) for the type hint.
-            # cls itself is first in cls.__mro__, so no separate initial check needed.
-            for base in cls.__mro__:
-                if hasattr(base, "__annotations__") and prop in base.__annotations__:
-                    hint = base.__annotations__[prop]
-                    break
+            hint = cls._get_attribute_type(prop)
 
             # The form validates its fields. Until then, they contain anything that the
             # user has entered, e.g. an empty string for a number.
@@ -1323,6 +1324,7 @@ class Component(BasicComponent):
     _loaded_children_state = None
     _load_args: tuple = ()
     _load_kwargs: dict[str, Any] = {}
+    _route_params: dict[str, Any] = {}
     _resumed_from_state_data: ComponentData
     # _temp_files is an internal dict to track which data attributes are files.
     # It is created per instance, never share it as a class attribute.
@@ -1538,13 +1540,11 @@ class Component(BasicComponent):
                     cls.__name__,
                 )
 
-        attribute_types = {}
-        for key in cls._public_properties:
-            if key in client_data:
-                attribute_types[key] = cls._get_attribute_type(key)
-            elif key in uploads:
-                # JSON has no `undefined`, which is the value of an emptied file input
-                component._remove_upload(key, uploads[key])
+        attribute_types = {
+            key: cls._get_attribute_type(key)
+            for key in cls._public_properties
+            if key in client_data
+        }
 
         # Set models last, in the order of the public properties: which objects are
         # allowed may depend on the other values (see DynamicFormMixin).
@@ -1633,8 +1633,17 @@ class Component(BasicComponent):
         Searches the full MRO, so that annotations of parent classes are found too.
         """
         for klass in cls.__mro__:
-            if name in getattr(klass, "__annotations__", {}):
-                return klass.__annotations__[name]
+            hint = getattr(klass, "__annotations__", {}).get(name)
+            if isinstance(hint, str):
+                # `from __future__ import annotations`, or a quoted type
+                namespace = vars(sys.modules[klass.__module__])
+                try:
+                    return eval(hint, namespace, dict(vars(klass)))
+                except (NameError, AttributeError, SyntaxError, TypeError):
+                    # e.g. only imported if TYPE_CHECKING is set
+                    return Any
+            if hint is not None:
+                return hint
         return NoneType
 
     def _remove_upload(self, name, file: NamedTemporaryUploadedFile) -> None:
@@ -1786,6 +1795,8 @@ class Component(BasicComponent):
         """
         self._load_args = args
         self._load_kwargs = kwargs
+        # Only a router knows the URL parameters, and it does not take part in later calls
+        self._route_params = dict(self._get_route_params())
         # prevent properties set in load() to be saved with the state
         tracing_component_load[self] = set()
         try:
@@ -1796,9 +1807,18 @@ class Component(BasicComponent):
             del tracing_component_load[self]
         self._excluded_load_props_from_saved_state = list(props)
 
+    def _get_route_params(self) -> dict[str, Any]:
+        return getattr(getattr(self.request, "tetra", None), "route_params", None) or {}
+
+    def _restore_route_params(self) -> None:
+        """Provides the URL parameters of the router that has rendered this component."""
+        if self._route_params and not self._get_route_params():
+            self.request.tetra.set_route_params(dict(self._route_params))
+
     def _recall_load(self) -> None:
         """Re-execute the load method of the component with the same arguments that
         were used when the component was initially loaded."""
+        self._restore_route_params()
         self._call_load(*self._load_args, **self._load_kwargs)
 
     def __setattr__(self, item, value) -> None:
@@ -1907,22 +1927,12 @@ class Component(BasicComponent):
         3. The Model pickler can then handle instances normally without type metadata
         4. Database queries only occur when actually needed (serialization/validation)
         """
-        # Get annotations from the class hierarchy; iterate base-first so that
-        # more-derived annotations overwrite base ones when types conflict.
-        annotations = {}
-        for cls in reversed(type(self).__mro__):
-            if hasattr(cls, "__annotations__"):
-                annotations.update(cls.__annotations__)
-
-        if not annotations:
-            return  # No annotations, nothing to convert
-
         for key in getattr(self, "_public_properties", []):
             value = getattr(self, key, None)
             if value is None or isinstance(value, models.Model):
                 continue  # Already a Model instance or None
 
-            annotation = annotations.get(key, NoneType)
+            annotation = self._get_attribute_type(key)
             if annotation is NoneType:
                 continue
 
@@ -2181,6 +2191,9 @@ def _get_attribute_value(field, initial) -> Any:
     if isinstance(field, (ModelMultipleChoiceField, forms.MultipleChoiceField)):
         # Alpine only collects multiple values if the attribute is a list.
         return _get_pks(initial) if isinstance(initial, (list, tuple)) else []
+    if isinstance(field, forms.JSONField) and isinstance(initial, str):
+        # Text of the attribute is JSON, see FormComponent._data()
+        return field.prepare_value(initial)
     return initial
 
 
@@ -2302,6 +2315,16 @@ class FormComponent(Component):
             )
         super()._copy_mutable_defaults()
 
+    def _data(self) -> dict[str, Any]:
+        data = super()._data()
+        for name, field in (self.form_class.base_fields if self.form_class else {}).items():
+            # The user edits a JSON value as text, and the form field parses it
+            if isinstance(field, forms.JSONField) and not isinstance(
+                data[name], (str, NoneType)
+            ):
+                data[name] = field.prepare_value(data[name])
+        return data
+
     def _restore_client_type(self, name, value, hint) -> Any:
         # The form field parses text itself, maybe in a localized format
         if isinstance(value, str) and name in self.form_class.base_fields:
@@ -2355,12 +2378,6 @@ class FormComponent(Component):
             for key, value in self._data().items()
             if key not in file_field_names
         }
-        for name, field in self.form_class.base_fields.items():
-            # A JSONField expects text, but the attribute has the value of the model
-            if isinstance(field, forms.JSONField) and not isinstance(
-                data[name], (str, NoneType)
-            ):
-                data[name] = field.prepare_value(data[name])
         kwargs = {
             # "initial": self.get_form_initial(), # TODO?
             # "prefix": self.get_prefix(), # TODO?
@@ -2481,6 +2498,8 @@ class FormComponent(Component):
             self.form_errors = self._form.errors.get_json_data(escape_html=True)
             # set the possibly cleaned values back to the component's attributes
             for attr, value in self._form.cleaned_data.items():
+                if isinstance(self._form.fields.get(attr), forms.JSONField):
+                    continue  # keep the text of the user
                 if isinstance(value, models.QuerySet):
                     value = _get_pks(value)
                 self._set_client_value(attr, value)
@@ -2577,7 +2596,9 @@ class ModelFormComponent(FormComponent):
                         f"({form_class.Meta.model.__name__} != {model.__name__})"
                     )
             elif not cls.form_class or "model" in cls.__dict__ or "fields" in cls.__dict__:
-                cls.form_class = modelform_factory(model=cls.model, fields=cls.fields)
+                cls.form_class = modelform_factory(
+                    model=cls.model or cls.form_class._meta.model, fields=cls.fields
+                )
             # So the new class *in any case* has a form_class
         super().__init_subclass__(**kwargs)
 
@@ -2666,7 +2687,12 @@ class ModelFormComponent(FormComponent):
         """Copies all object attributes to the component props."""
         for name in {f.attname for f in self.object._meta.fields}:
             # FIXME: this recursively sets self.object.<attname> again:
-            setattr(self, name, getattr(self.object, name))
+            value = getattr(self.object, name)
+            setattr(self, name, value)
+            field = self.form_class.base_fields.get(name)
+            if isinstance(field, forms.JSONField) and isinstance(value, str):
+                # Only the attribute gets the JSON text, the object keeps its value
+                self._set_client_value(name, _get_attribute_value(field, value))
 
         # Relations that are part of the form use the field name instead of the attname.
         form_fields = self.form_class.base_fields

@@ -160,8 +160,7 @@ def test_component_classes_can_be_inherited(tetra_request, worker, skills):
         template = "<div>child</div>"
 
     class OnlyName(WorkerEditor):
-        model = Worker
-        fields = ["name"]
+        fields = ["name"]  # the model is the one of the inherited form_class
 
     class AbstractEditor(ModelFormComponent):
         __abstract__ = True

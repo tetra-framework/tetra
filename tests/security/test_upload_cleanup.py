@@ -168,9 +168,9 @@ def test_file_named_like_the_upload_is_not_removed(client, tmp_path, monkeypatch
     assert temp_files() == []
 
 
-@pytest.mark.parametrize("data", [{}, {"attachment": None}])
-def test_removed_upload_does_not_come_back(client, data):
-    """An emptied file input sends null or nothing."""
+@pytest.mark.parametrize("data, kept", [({}, True), ({"attachment": None}, False)])
+def test_only_an_emptied_file_input_removes_the_upload(client, data, kept):
+    """A child component sends nothing if it has a file that is not uploaded yet."""
     request = RequestFactory().get("/")
     request.session = client.session
     request.session.save()
@@ -182,5 +182,5 @@ def test_removed_upload_does_not_come_back(client, data):
 
     state = {"encrypted": encode_component(component), "data": data}
     component = CleanupComponent.from_state(state, request)
-    assert component.attachment is None
-    assert temp_files() == []
+    assert (component.attachment is not None) is kept
+    assert bool(temp_files()) is kept

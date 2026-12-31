@@ -238,3 +238,44 @@ def test_form_validates_all_input(tetra_request, data, cleaned, errors):
     component.render()
     assert component._form.cleaned_data == cleaned
     assert list(component._form.errors) == errors
+
+
+def test_json_field_shows_json(tetra_request):
+    """The input showed "[object Object]", also after an invalid submit."""
+    tetra_request.tetra_components_used = set()
+    component = LooseFormComponent(tetra_request)
+    component.data = {"a": [1]}
+    assert component._data()["data"] == '{"a": [1]}'
+    component = resume(component, tetra_request, data='{"b":  2}', age="abc")
+    component.submit()
+    assert component.form_errors.keys() == {"age"}
+    assert component._data()["data"] == '{"b":  2}'
+
+
+class PublicMixin:
+    mixed: int = public(1)
+
+    @public
+    def mixed_method(self):
+        return self.mixed
+
+
+@lib.register
+class WithMixin(PublicMixin, Component):
+    template = "<div></div>"
+
+
+@lib.register
+class WithMixinToo(PublicMixin, Component):
+    template = "<div></div>"
+
+    def mixed_method(self):
+        """Not public"""
+
+
+def test_public_attributes_of_mixins(tetra_request):
+    assert "mixed" in WithMixin._public_properties
+    assert {"name": "mixed_method"} in WithMixin._public_methods
+    assert resume(WithMixin(tetra_request), tetra_request, mixed=3).mixed_method() == 3
+    assert "mixed" in WithMixinToo._public_properties
+    assert {"name": "mixed_method"} not in WithMixinToo._public_methods
