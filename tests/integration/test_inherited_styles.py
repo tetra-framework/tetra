@@ -1,5 +1,6 @@
 """A directory component can inherit the CSS file of its base class."""
 
+import os
 import sys
 from pathlib import Path
 
@@ -36,3 +37,11 @@ def test_inherited_css_file_is_built(package, current_app):
     library.build(force=True)
     built = Path(library.styles_path).parent / Path(library.styles_url).name
     assert ".inherited" in built.read_text()
+
+    # Changes of the inherited file are recognized without `force`
+    base_file = Path(sys.modules["css_base"].__file__).parent / "css_base.css"
+    base_file.write_text(".changed { color: blue }")
+    os.utime(base_file, (1, 1))
+    library.build()
+    built = Path(library.styles_path).parent / Path(library.styles_url).name
+    assert ".changed" in built.read_text()

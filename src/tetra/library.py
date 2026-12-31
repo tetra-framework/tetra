@@ -204,14 +204,18 @@ class Library:
         # too, so an update must trigger a rebuild.
         current_state = {"tetra_version": tetra.__version__}
         for component_name, component_cls in self.components.items():
-            py_filename, _, _ = component_cls.get_source_location()
-            if py_filename and os.path.exists(py_filename):
-                current_state[py_filename] = os.path.getmtime(py_filename)
+            # Scripts and styles may be inherited
+            for base in component_cls.__mro__:
+                if not hasattr(base, "get_source_location"):
+                    continue
+                py_filename, _, _ = base.get_source_location()
+                if py_filename and os.path.exists(py_filename):
+                    current_state[py_filename] = os.path.getmtime(py_filename)
 
-            for ext in ["js", "css"]:
-                ext_path = component_cls._get_component_file_path_with_extension(ext)
-                if ext_path and os.path.exists(ext_path):
-                    current_state[ext_path] = os.path.getmtime(ext_path)
+                for ext in ["js", "css"]:
+                    ext_path = base._get_component_file_path_with_extension(ext)
+                    if ext_path and os.path.exists(ext_path):
+                        current_state[ext_path] = os.path.getmtime(ext_path)
 
         # Check if we can skip build
         if not force and os.path.exists(meta_path) and os.path.exists(file_out_path):

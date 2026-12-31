@@ -40,6 +40,9 @@ def find_component_libraries():
             module_name = f"{app_config.name}.{components_module_name}"
             try:
                 components_module = importlib.import_module(module_name)
+                if not hasattr(components_module, "__path__"):
+                    # A plain components.py is no package with libraries
+                    continue
 
                 # iter over a list of submodules in the
                 # components directory
