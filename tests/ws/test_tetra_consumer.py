@@ -563,6 +563,9 @@ async def test_log_has_no_session_key_and_no_forged_lines(
         {"type": "unsubscribe", "group": {"a": "b"}},
         {"type": "navigation", "payload": ["a"]},
         {"type": "navigation", "payload": None},
+        ["a"],
+        "x",
+        None,
     ],
 )
 async def test_malformed_message_keeps_the_connection(tetra_ws_communicator, message):

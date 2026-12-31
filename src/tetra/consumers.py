@@ -112,6 +112,9 @@ class TetraConsumer(AsyncJsonWebsocketConsumer):
         Supported message types include 'subscribe', 'unsubscribe', 'notify',
         'navigation', and 'data_request'. Unknown message types are logged as warnings.
         """
+        if not isinstance(content, dict):
+            logger.warning("WebSocket message is not an object: %r", _shorten(content))
+            return
         message_type = content.get("type")
         if message_type == "subscribe":
             await self._handle_subscribe(content)
