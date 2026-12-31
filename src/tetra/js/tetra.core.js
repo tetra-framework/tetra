@@ -67,6 +67,8 @@ const Tetra = {
     Alpine.store('route', {
       path: window.location.pathname,
       search: window.location.search,
+      // The last query for which the routers have shown the page
+      handledSearch: window.location.search,
       go(path, replace = false) {
         history[replace ? 'replaceState' : 'pushState']({}, '', path)
         this.update()
@@ -1315,8 +1317,11 @@ const Tetra = {
         } else {
           window.history.pushState(null, '', url);
         }
-        // Routers and links follow the store
-        Alpine.store('route').update();
+        // Routers and links follow the store. A component that only changes the query has
+        // already handled it, and must not be rendered from scratch.
+        const route = Alpine.store('route');
+        route.update();
+        route.handledSearch = route.search;
       },
       _updateSearchParam(param, value) {
         const url = new URL(window.location);
@@ -1325,9 +1330,7 @@ const Tetra = {
         } else {
           url.searchParams.delete(param);
         }
-        // This does not update the route store: the component has already handled the new
-        // value, so routers must not render the page again.
-        window.history.pushState(null, "", url.toString());
+        this._pushUrl(url.toString());
       },
       _handleAutofocus() {
         this.$nextTick(() => {
@@ -1652,12 +1655,27 @@ const Tetra = {
     }
   },
 
+  /**
+   * Slot content belongs to the parent component, but its nearest component is the child.
+   * Returns the scope of the component that has the called method.
+   */
+  getMethodOwner(scope, componentMetadata) {
+    const stack = Alpine.closestDataStack(scope.$el);
+    const index = stack.findIndex(
+      (data) => Alpine.raw(data.__componentMetadata) === componentMetadata
+    );
+    if (index < 1) return scope;
+    const trigger = { $el: scope.$el, $event: scope.$event };
+    return Alpine.mergeProxies([trigger, ...stack.slice(index)]);
+  },
+
   makeServerMethods(serverMethods, componentMetadata) {
     const methods = {};
     serverMethods.forEach((serverMethod) => {
       var func = async function(...args) {
         // TODO: ensure only one concurrent?
-        return await Tetra.callServerMethod(this, serverMethod.name, args, componentMetadata)
+        const component = Tetra.getMethodOwner(this, componentMetadata);
+        return await Tetra.callServerMethod(component, serverMethod.name, args, componentMetadata)
       }
       if (serverMethod.debounce) {
         func = Tetra.debounce(func, serverMethod.debounce, serverMethod.debounce_immediate)

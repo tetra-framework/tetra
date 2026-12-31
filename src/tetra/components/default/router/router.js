@@ -1,16 +1,14 @@
 export default {
-    __search: '',
     init() {
         // Only root routers actively watch the route store and handle navigation.
         // Nested (child) routers are passive — they get re-rendered by the parent
         // router via {% router_view %} and receive _remaining_path through context.
         if (this.is_root_router) {
-            this.__search = this.$store.route.search
             this.$watch('$store.route.path + $store.route.search', () => {
-                const {path, search} = this.$store.route
+                const {path, search, handledSearch} = this.$store.route
                 Tetra.debug('Router path changed:', path, search)
-                if (this.current_path !== path || this.__search !== search) {
-                    this.__search = search
+                if (this.current_path !== path || handledSearch !== search) {
+                    this.$store.route.handledSearch = search
                     this.handleRouteChange(path)
                 }
             })

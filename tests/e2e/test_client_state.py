@@ -210,3 +210,81 @@ def test_navigation_with_another_query(page: Page, component_locator):
     expect(links.nth(1)).to_have_class("active")
     page.evaluate("history.back()")
     expect(component.locator("#query")).to_have_text("fast:")
+
+
+@lib.register
+class Pager(Component):
+    page = public(1)
+    visits = 0
+
+    @public
+    def next(self):
+        self.page += 1
+        self.visits += 1
+        self.push_url(f"/pager/?page={self.page}")
+
+    @public
+    def filter(self):
+        self.visits += 1
+        self.update_search_param("q", "x")
+
+    template = """
+    <div>
+        <b id="page">{{ page }}/{{ visits }}</b>
+        <button id="next" @click="next()">next</button>
+        <button id="filter" @click="filter()">filter</button>
+    </div>
+    """
+
+
+@lib.register
+class PagerRouter(Router):
+    routes = [route("pager/", Pager)]
+    template = """
+    <div>{% Link to="/pager/?page=2&q=x" %}link{% /Link %}{% router_view %}</div>
+    """
+
+
+def test_component_that_changes_the_query_keeps_its_state(page: Page, component_locator):
+    component = component_locator(PagerRouter)
+    page.evaluate("Tetra.navigate('/pager/')")
+    component.locator("#next").click()
+    expect(component.locator("#page")).to_have_text("2/1")
+    component.locator("#filter").click()
+    expect(component.locator("#page")).to_have_text("2/2")
+    expect(component.locator("a")).to_have_class("active")
+    page.wait_for_timeout(300)
+    expect(component.locator("#page")).to_have_text("2/2")
+
+
+@lib.register
+class SlotBox(Component):
+    template = "<div class='box'>{% slot default %}{% endslot %}</div>"
+
+
+@lib.register
+class SlotParent(Component):
+    count = public(0)
+
+    @public
+    def bump(self, amount):
+        self.count += amount
+
+    template = """
+    <div>
+        <b id="count">{{ count }}</b>
+        {% client_state.SlotBox %}
+            <button id="bump" @click="bump(2)">bump</button>
+        {% /client_state.SlotBox %}
+    </div>
+    """
+
+
+def test_slot_content_calls_methods_of_its_component(page: Page, component_locator):
+    """The state of the component with the slot was sent, which the server refused."""
+    component = component_locator(SlotParent)
+    component.locator("#bump").click()
+    expect(component.locator("#count")).to_have_text("2")
+    component.locator("#bump").click()
+    expect(component.locator("#count")).to_have_text("4")
+    expect(component.locator(".box #bump")).to_have_count(1)
