@@ -40,6 +40,8 @@ title: Changelog
 ### Added
 - Support Python 3.14.
 - Support `MultipleChoiceField` and `ModelMultipleChoiceField` in form components.
+- Mixins that are not components can have public attributes and methods.
+- `route()` passes additional keyword arguments to the `load()` method of the component, as documented.
 - Docs: add a threat model.
 
 ### Changed
@@ -52,10 +54,25 @@ title: Changelog
 - `push_url()` and `replace_url()` update the route store, so routers and links follow the new URL.
 - Emptying a file input removes the uploaded file from the component and from the server.
 - `Redirect` replaces the history entry, so that the back button works.
+- Reversing a route raises a `ValueError` if a parameter is missing or if the route is a regular expression.
+- **Breaking:** Refreshing a reactive component keeps the public attributes of its children in the browser.
 - **Breaking:** Uploading a file with another method no longer submits the form, only `submit()` does.
 
 ### Fixed
 - A client-side error after a successful method call sent the call a second time.
+- Server methods called from a nested `x-data` element replaced that element instead of the component.
+- A selected file was lost if the parent component or the offline queue made the call, and it survived `reset()`.
+- Resetting a file field also emptied fields with the same name in other components.
+- Lists that render their items themselves are updated if an item is deleted.
+- `Link` and `Router` follow changes of the query, e.g. from `/list/` to `/list/?page=2`.
+- Downloads without a file name were saved as "null".
+- Routed components lost `request.tetra.route_params` on method calls.
+- Routes of an overridden `Router.get_routes()` were not matched.
+- `reverse()` returned the pattern for routes without or with an unknown converter.
+- `makemessages` ignored the Python strings of modules that contain inline templates.
+- Type annotations as strings work, e.g. with `from __future__ import annotations`.
+- `values_list()` QuerySets returned dicts after a method call.
+- `JSONField`s showed "[object Object]" in their input.
 - Watchers of lists, sets and dates were called again after each response, without end.
 - Keyed children lost their data in the browser if they were sorted or moved.
 - Components of a library that is loaded later, e.g. after a navigation, had no JavaScript.

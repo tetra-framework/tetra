@@ -111,6 +111,9 @@ change, e.g. in a loop or an `{% if %}` block, always pass a unique `key`:
 {% endfor %}
 ```
 
+If the order of the children changes, the browser moves their elements. A moved component keeps its public attributes,
+but its `init()` runs again, and attributes that only exist in its script get their initial values.
+
 ## Passing HTML Attributes
 
 It is common to want to set HTML attributes on the root element of your component - this can be done with the `attrs:` label, followed by a space-separated list of `key=value` pairs, with the "key" being the name of the attribute. The value can be a context variable that will be resolved when rendering.

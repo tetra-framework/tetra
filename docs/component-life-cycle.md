@@ -51,6 +51,9 @@ The final step involves updating attributes using *data* passed from the client-
  * The **state** represents the "frozen data" sent to the client during the last render, essentially what the client received initially. 
  * The **data** refers to dynamic values, such as a component input tag's value, which may have changed during the last interaction cycle.
 
+This also applies if a parent component is rendered again, or if a reactive component refreshes itself: the values of
+**public** attributes in the browser win over the values that `load()` sets, so that nobody loses unsaved input. For data
+that should always be the current one from the server, use attributes that are not public.
 
 # Events on the client side
 

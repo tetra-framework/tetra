@@ -122,6 +122,7 @@ When the `.watch` decorator is applied, the method receives three parameters:
 
 * `value`: The current value of the attribute
 * `old_value`: The old value of the attribute before the change. You can make comparisons here.
+  For model attributes, both are the primary key. The object itself is in `self.<attribute>`.
 * `attr`: The name of the attribute. This is needed if the method is watching more than one attribute.
 
 ### .store

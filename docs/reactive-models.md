@@ -79,7 +79,7 @@ class TodoList(ReactiveComponent):
     def load(self):
         self.todos = TodoItem.objects.all()
 ```
-When a new `TodoItem` is created, `TodoList` will automatically call its `_updatHtml()` method on all its clients, which re-render the components from the server.
+When a new `TodoItem` is created, `TodoList` will automatically call its `_updateHtml()` method on all its clients, which re-render the components from the server. The same happens when an item is deleted.
 
 ## Custom Channels
 

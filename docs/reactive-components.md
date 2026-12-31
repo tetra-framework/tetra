@@ -162,6 +162,8 @@ await ComponentDispatcher.component_removed(
 )
 ```
 The *group* is the channel name the message is sent to. You can select the component to delete by *component_id* or *target_group*.
+With a *target_group*, the components that are subscribed to *group* are refreshed too, as they may render the removed
+item themselves.
 
 Every reactive component also has a public `remove_component()` method, which removes it in all tabs of the current
 session. To remove a component for other users, use the dispatcher with a *target_group*.
