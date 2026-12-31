@@ -45,7 +45,7 @@ title: Changelog
 ### Changed
 - Malformed component calls are answered with a 400, and expired or foreign state tokens with a 410 instead of a 500.
 - **Breaking:** `_attrs`, `_context`, `_slots`, `_bindings` and `key` of components are keyword-only arguments.
-- **Breaking:** Children of the same class without a `key` are numbered, which changes the `key` of the second and later.
+- **Breaking:** Children of the same class without a `key` are numbered, so the second and later have a new `key`.
 - `Redirect` replaces the history entry, so that the back button works.
 - **Breaking:** Uploading a file with another method no longer submits the form, only `submit()` does.
 
